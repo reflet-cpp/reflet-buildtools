@@ -59,32 +59,53 @@ private class RefletSurfaceView(
     outAttrs.inputType = EditorInfo.TYPE_CLASS_TEXT
     outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_DONE
     return object : BaseInputConnection(this, true) {
+      private var composingText: String = ""
+
       override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
         val s = text?.toString() ?: ""
+        composingText = s
         onImeEvent(1, s, s.length, s.length)
         return super.setComposingText(text, newCursorPosition)
       }
 
       override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
         val s = text?.toString() ?: ""
+        composingText = ""
         onImeEvent(2, s, s.length, s.length)
         return super.commitText(text, newCursorPosition)
       }
 
       override fun finishComposingText(): Boolean {
-        onImeEvent(3, "", 0, 0)
+        if (composingText.isNotEmpty()) {
+          val pending = composingText
+          composingText = ""
+          onImeEvent(2, pending, pending.length, pending.length)
+        } else {
+          onImeEvent(3, "", 0, 0)
+        }
         return super.finishComposingText()
       }
 
       override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
         if (beforeLength > 0) {
-          sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
-          sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+          if (composingText.isNotEmpty()) {
+            composingText = ""
+            onImeEvent(3, "", 0, 0)
+          }
+          repeat(beforeLength.coerceAtMost(64)) {
+            sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
+            sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+          }
         }
         return super.deleteSurroundingText(beforeLength, afterLength)
       }
 
       override fun performEditorAction(actionCode: Int): Boolean {
+        if (composingText.isNotEmpty()) {
+          val pending = composingText
+          composingText = ""
+          onImeEvent(2, pending, pending.length, pending.length)
+        }
         sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
         sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
         if (actionCode == EditorInfo.IME_ACTION_DONE ||
@@ -93,6 +114,7 @@ private class RefletSurfaceView(
         ) {
           val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
           imm?.hideSoftInputFromWindow(windowToken, 0)
+          clearFocus()
         }
         return true
       }
@@ -543,6 +565,7 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
         imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
       } else {
         imm.hideSoftInputFromWindow(view.windowToken, 0)
+        view.clearFocus()
       }
     }
   }
