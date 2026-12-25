@@ -33,6 +33,34 @@
   <key>NSMicrophoneUsageDescription</key>
   <string>{{ macos_microphone_usage }}</string>
 {% endif %}
+{% if has_shortcuts %}
+  <key>UIApplicationShortcutItems</key>
+  <array>
+{% for sc in shortcuts %}
+    <dict>
+      <key>UIApplicationShortcutItemType</key>
+      <string>{{ app_id }}.shortcut.{{ sc.id }}</string>
+      <key>UIApplicationShortcutItemTitle</key>
+      <string>{{ sc.short_label }}</string>
+{% if sc.long_label != "" %}
+      <key>UIApplicationShortcutItemSubtitle</key>
+      <string>{{ sc.long_label }}</string>
+{% endif %}
+{% if sc.icon != "" %}
+      <key>UIApplicationShortcutItemIconFile</key>
+      <string>{{ sc.icon }}</string>
+{% endif %}
+      <key>UIApplicationShortcutItemUserInfo</key>
+      <dict>
+        <key>shortcut_id</key>
+        <string>{{ sc.id }}</string>
+        <key>route</key>
+        <string>{{ sc.route }}</string>
+      </dict>
+    </dict>
+{% endfor %}
+  </array>
+{% endif %}
   <!-- <<< reflet:managed:identity <<< -->
   <key>CFBundlePackageType</key>
   <string>APPL</string>

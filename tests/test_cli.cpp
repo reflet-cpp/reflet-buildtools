@@ -1134,7 +1134,18 @@ namespace {
         "theme_color = \"#112233\"\n"
         "background_color = \"#001122\"\n"
         "canvas_id = \"app-canvas\"\n"
-        "pwa = true\n";
+        "pwa = true\n"
+        "\n[[shortcuts]]\n"
+        "id = \"new_doc\"\n"
+        "short_label = \"New\"\n"
+        "long_label = \"New Document\"\n"
+        "route = \"/new\"\n"
+        "icon = \"ic_new\"\n"
+        "\n[[shortcuts]]\n"
+        "id = \"recent\"\n"
+        "short_label = \"Recent\"\n"
+        "long_label = \"Recent Files\"\n"
+        "route = \"/recent\"\n";
     EXPECT_TRUE(cli::writeAllText(toml_path, ext_toml));
 
     // Add user comment outside managed region to verify non-destructive sync.
@@ -1148,6 +1159,42 @@ namespace {
 
     const auto man = cli::readAllText(proj / "android" / "app" / "src" / "main" / "AndroidManifest.xml");
     EXPECT_TRUE(man.has_value() && man->find("android.permission.CAMERA") != std::string::npos);
+    EXPECT_TRUE(man.has_value() && man->find("android:supportsPictureInPicture=\"true\"") != std::string::npos);
+    EXPECT_TRUE(man.has_value() && man->find("android:resizeableActivity=\"true\"") != std::string::npos);
+    EXPECT_TRUE(man.has_value() && man->find("android.app.shortcuts") != std::string::npos);
+
+    const auto sc_xml = cli::readAllText(proj / "android" / "app" / "src" / "main" / "res" / "xml" / "shortcuts.xml");
+    EXPECT_TRUE(sc_xml.has_value() && sc_xml->find("android:shortcutId=\"new_doc\"") != std::string::npos &&
+                sc_xml->find("android:shortcutShortLabel=\"New\"") != std::string::npos &&
+                sc_xml->find("android:value=\"/new\"") != std::string::npos &&
+                sc_xml->find("android:icon=\"@drawable/ic_new\"") != std::string::npos &&
+                sc_xml->find("android:shortcutId=\"recent\"") != std::string::npos);
+
+    const auto activity_kt =
+        cli::readAllText(proj / "android" / "app" / "src" / "main" / "java" / "dev" / "reflet" / "runtime" /
+                         "RefletActivity.kt");
+    EXPECT_TRUE(activity_kt.has_value() &&
+                activity_kt->find("nativeRenderFrame(handle: Long, frameTimeNanos: Long): Boolean") !=
+                    std::string::npos &&
+                activity_kt->find("fun requestNextFrame()") != std::string::npos &&
+                activity_kt->find("fun setPreferredFrameRate(hz: Float)") != std::string::npos &&
+                activity_kt->find("fun launchActivity(route: String): Boolean") != std::string::npos &&
+                activity_kt->find("fun enterPipMode(): Boolean") != std::string::npos &&
+                activity_kt->find("nativeOnPipChanged(handle: Long, inPip: Boolean)") != std::string::npos &&
+                activity_kt->find("fun showNotificationRich(") != std::string::npos &&
+                activity_kt->find("fun createNotificationChannel(") != std::string::npos &&
+                activity_kt->find("fun deleteNotificationChannel(") != std::string::npos &&
+                activity_kt->find("fun cancelAllNotifications(): Boolean") != std::string::npos &&
+                activity_kt->find("nativeOnNotificationAction(") != std::string::npos &&
+                activity_kt->find("fun setDynamicShortcuts(") != std::string::npos &&
+                activity_kt->find("fun pushDynamicShortcut(") != std::string::npos &&
+                activity_kt->find("fun removeDynamicShortcuts(") != std::string::npos &&
+                activity_kt->find("fun removeAllDynamicShortcuts(): Boolean") != std::string::npos &&
+                activity_kt->find("fun requestPinShortcut(") != std::string::npos &&
+                activity_kt->find("nativeOnShortcut(handle: Long, shortcutId: String, route: String)") !=
+                    std::string::npos &&
+                activity_kt->find("nativeSetRoute(handle: Long, route: String, shortcutId: String)") !=
+                    std::string::npos);
 
     const auto rc = cli::readAllText(proj / "windows" / "app.rc");
     EXPECT_TRUE(rc.has_value() && rc->find("Acme Corp") != std::string::npos &&
@@ -1158,11 +1205,17 @@ namespace {
     const auto plist = cli::readAllText(proj / "macos" / "Info.plist");
     EXPECT_TRUE(plist.has_value() && plist->find("public.app-category.graphics-design") != std::string::npos &&
                 plist->find("NSCameraUsageDescription") != std::string::npos &&
-                plist->find("13.0") != std::string::npos);
+                plist->find("13.0") != std::string::npos &&
+                plist->find("UIApplicationShortcutItems") != std::string::npos &&
+                plist->find("io.acme.cfgapp.shortcut.new_doc") != std::string::npos &&
+                plist->find("/new") != std::string::npos);
 
     const auto desk = cli::readAllText(proj / "linux" / "cfgapp.desktop");
     EXPECT_TRUE(desk.has_value() && desk->find("Comment=Vector Editor") != std::string::npos &&
-                desk->find("StartupWMClass=cfgapp") != std::string::npos);
+                desk->find("StartupWMClass=cfgapp") != std::string::npos &&
+                desk->find("Actions=new_doc;recent;") != std::string::npos &&
+                desk->find("[Desktop Action new_doc]") != std::string::npos &&
+                desk->find("--route=/new") != std::string::npos);
 
     const auto html = cli::readAllText(web_html_path);
     EXPECT_TRUE(html.has_value() && html->find("CfgApp Web") != std::string::npos &&

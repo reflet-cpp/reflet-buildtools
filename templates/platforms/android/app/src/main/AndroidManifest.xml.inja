@@ -20,13 +20,22 @@
     <activity
         android:name=".MainActivity"
         android:exported="true"{% if android_orientation != "" %}
-        android:screenOrientation="{{ android_orientation }}"{% endif %}
+        android:screenOrientation="{{ android_orientation }}"{% endif %}{% if supports_pip %}
+        android:supportsPictureInPicture="true"
+        android:resizeableActivity="true"{% endif %}
         android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|density">
     <!-- <<< reflet:managed:activity_tag <<< -->
       <intent-filter>
         <action android:name="android.intent.action.MAIN" />
         <category android:name="android.intent.category.LAUNCHER" />
       </intent-filter>
+      <!-- >>> reflet:managed:shortcuts >>> -->
+{% if has_shortcuts %}
+      <meta-data
+          android:name="android.app.shortcuts"
+          android:resource="@xml/shortcuts" />
+{% endif %}
+      <!-- <<< reflet:managed:shortcuts <<< -->
     </activity>
   </application>
 </manifest>

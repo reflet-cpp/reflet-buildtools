@@ -14,6 +14,14 @@
 
 namespace reflet::cli {
 
+  struct ShortcutItem {
+    std::string id{};
+    std::string short_label{};
+    std::string long_label{};
+    std::string route{};
+    std::string icon{};
+  };
+
   struct PlatformScaffoldOptions {
     std::string name{};
     std::string cmake_target{};
@@ -33,6 +41,8 @@ namespace reflet::cli {
     std::vector<std::string> android_permissions{};
     std::string android_orientation{};
     bool android_predictive_back{true};
+    bool android_supports_pip{true};
+    std::vector<ShortcutItem> shortcuts{};
     std::string android_sign_store_file{};
     std::string android_sign_store_password{};
     std::string android_sign_key_alias{};

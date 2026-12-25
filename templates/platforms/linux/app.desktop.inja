@@ -14,4 +14,20 @@ Categories={{ linux_categories }}
 {% if linux_wm_class != "" %}
 StartupWMClass={{ linux_wm_class }}
 {% endif %}
+{% if has_shortcuts %}
+Actions={{ linux_actions }}
+{% endif %}
 # <<< reflet:managed:identity <<<
+# >>> reflet:managed:shortcuts >>>
+{% if has_shortcuts %}
+{% for sc in shortcuts %}
+
+[Desktop Action {{ sc.id }}]
+Name={{ sc.short_label }}
+Exec={{ cmake_target }} --route={{ sc.route }}
+{% if sc.icon != "" %}
+Icon={{ sc.icon }}
+{% endif %}
+{% endfor %}
+{% endif %}
+# <<< reflet:managed:shortcuts <<<

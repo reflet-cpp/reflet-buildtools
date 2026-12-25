@@ -199,6 +199,32 @@ namespace reflet::cli {
       return best;
     }
 
+    json buildShortcutsJson(const std::vector<ShortcutItem>& shortcuts) {
+      json arr = json::array();
+      for (const auto& sc : shortcuts) {
+        if (sc.id.empty()) {
+          continue;
+        }
+        arr.push_back({
+            {"id", sc.id},
+            {"short_label", sc.short_label.empty() ? sc.id : sc.short_label},
+            {"long_label", sc.long_label.empty() ? (sc.short_label.empty() ? sc.id : sc.short_label) : sc.long_label},
+            {"route", sc.route},
+            {"icon", sc.icon},
+        });
+      }
+      return arr;
+    }
+
+    std::string buildLinuxActionsList(const json& shortcuts_json) {
+      std::string out;
+      for (const auto& sc : shortcuts_json) {
+        out += sc.at("id").get<std::string>();
+        out.push_back(';');
+      }
+      return out;
+    }
+
     bool renderAndWrite(const fs::path& project_dir,
                         std::string_view tpl_rel,
                         std::string_view out_rel,
@@ -266,6 +292,9 @@ namespace reflet::cli {
           (fs::is_regular_file(res_dir / "mipmap-anydpi-v26" / "ic_launcher.xml", iec) && !iec) ||
           (fs::is_regular_file(res_dir / "mipmap-hdpi" / "ic_launcher.png", iec) && !iec);
 
+      const json shortcuts_json = buildShortcutsJson(opts.shortcuts);
+      const bool has_shortcuts = !shortcuts_json.empty();
+
       json ctx = {
           {"project_name", opts.name},
           {"slug", slug},
@@ -279,6 +308,9 @@ namespace reflet::cli {
           {"ota", opts.ota},
           {"has_icon", android_has_icon},
           {"enable_predictive_back", opts.android_predictive_back},
+          {"supports_pip", opts.android_supports_pip},
+          {"has_shortcuts", has_shortcuts},
+          {"shortcuts", shortcuts_json},
           {"android_orientation", opts.android_orientation},
           {"android_permissions", opts.android_permissions},
           {"android_sign_store_file", opts.android_sign_store_file},
@@ -340,6 +372,14 @@ namespace reflet::cli {
           }
         }
         if (!renderAndWrite(project_dir, s.tpl, s.out, ctx, s.policy, lock, write_opts, report, err_out)) {
+          return false;
+        }
+      }
+
+      if (has_shortcuts) {
+        if (!renderAndWrite(project_dir, "platforms/android/app/src/main/res/xml/shortcuts.xml.inja",
+                            "android/app/src/main/res/xml/shortcuts.xml", ctx, ScaffoldPolicy::Generated, lock,
+                            write_opts, report, err_out)) {
           return false;
         }
       }
@@ -474,6 +514,10 @@ namespace reflet::cli {
         !iec;
     const std::string eff_linux_icon = !opts.linux_icon.empty() ? opts.linux_icon : (linux_has_icon ? slug : "");
 
+    const json shortcuts_json = buildShortcutsJson(opts.shortcuts);
+    const bool has_shortcuts = !shortcuts_json.empty();
+    const std::string linux_actions = buildLinuxActionsList(shortcuts_json);
+
     const json ctx = {
         {"project_name", opts.name},
         {"cmake_target", target},
@@ -484,6 +528,9 @@ namespace reflet::cli {
         {"version_code", ver_code},
         {"ver_comma", formatVersionComma(version, ver_code)},
         {"has_icon", platform == "windows" ? win_has_icon : (platform == "macos" ? macos_has_icon : false)},
+        {"has_shortcuts", has_shortcuts},
+        {"shortcuts", shortcuts_json},
+        {"linux_actions", linux_actions},
         {"win_company", opts.win_company},
         {"win_copyright", opts.win_copyright},
         {"win_description", opts.win_description.empty() ? opts.name : opts.win_description},
@@ -566,6 +613,22 @@ namespace reflet::cli {
     }
     sopts.android_orientation = doc.at_path("android.orientation").value_or(std::string(""));
     sopts.android_predictive_back = doc.at_path("android.enable_predictive_back").value_or(true);
+    sopts.android_supports_pip = doc.at_path("android.supports_pip").value_or(true);
+    if (const auto* sarr = doc.get_as<toml::array>("shortcuts")) {
+      for (const auto& elem : *sarr) {
+        if (const auto* tbl = elem.as_table()) {
+          ShortcutItem item;
+          item.id = (*tbl)["id"].value_or(std::string(""));
+          item.short_label = (*tbl)["short_label"].value_or(std::string(""));
+          item.long_label = (*tbl)["long_label"].value_or(std::string(""));
+          item.route = (*tbl)["route"].value_or(std::string(""));
+          item.icon = (*tbl)["icon"].value_or(std::string(""));
+          if (!item.id.empty()) {
+            sopts.shortcuts.push_back(std::move(item));
+          }
+        }
+      }
+    }
     sopts.android_sign_store_file = doc.at_path("android.signing.store_file").value_or(std::string(""));
     sopts.android_sign_store_password = doc.at_path("android.signing.store_password").value_or(std::string(""));
     sopts.android_sign_key_alias = doc.at_path("android.signing.key_alias").value_or(std::string(""));

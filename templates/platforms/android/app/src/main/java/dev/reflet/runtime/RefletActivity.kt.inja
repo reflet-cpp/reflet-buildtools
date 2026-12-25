@@ -5,16 +5,26 @@ import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Person
+import android.app.PictureInPictureParams
+import android.app.RemoteInput
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
 import android.content.res.Configuration
+import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -84,6 +94,7 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
   private var surfaceView: RefletSurfaceView? = null
   private var surfaceReady: Boolean = false
   private var resumed: Boolean = false
+  private var frameScheduled: Boolean = false
   private var density: Float = 1.0f
   private var backCallback: Any? = null
 
@@ -101,7 +112,7 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
   private external fun nativeSurfaceCreated(handle: Long, surface: Surface, width: Int, height: Int, density: Float)
   private external fun nativeSurfaceChanged(handle: Long, width: Int, height: Int, density: Float)
   private external fun nativeSurfaceDestroyed(handle: Long)
-  private external fun nativeRenderFrame(handle: Long, frameTimeNanos: Long)
+  private external fun nativeRenderFrame(handle: Long, frameTimeNanos: Long): Boolean
   private external fun nativeRedrawNeeded(handle: Long)
   private external fun nativePause(handle: Long)
   private external fun nativeResume(handle: Long)
@@ -132,6 +143,17 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
   private external fun nativeDeepLink(handle: Long, uri: String)
   private external fun nativePermissionResult(handle: Long, permission: String, granted: Boolean)
   private external fun nativeFilePicked(handle: Long, uri: String)
+  private external fun nativeSetRoute(handle: Long, route: String, shortcutId: String)
+  private external fun nativeOnPipChanged(handle: Long, inPip: Boolean)
+  private external fun nativeOnNotificationAction(
+    handle: Long,
+    id: Int,
+    actionId: String,
+    payload: String,
+    replyText: String,
+    dismissed: Boolean
+  )
+  private external fun nativeOnShortcut(handle: Long, shortcutId: String, route: String)
 
   private fun isNightMode(config: Configuration = resources.configuration): Boolean {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -154,6 +176,34 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
 
   private fun isDynamicColorSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
+  private fun dispatchNotificationIntent(intent: Intent?) {
+    if (intent == null || nativeHandle == 0L) {
+      return
+    }
+    if (!intent.hasExtra(EXTRA_NOTIF_ID)) {
+      return
+    }
+    val id = intent.getIntExtra(EXTRA_NOTIF_ID, 0)
+    val actionId = intent.getStringExtra(EXTRA_NOTIF_ACTION_ID) ?: ""
+    val payload = intent.getStringExtra(EXTRA_NOTIF_PAYLOAD) ?: ""
+    val dismissed = intent.getBooleanExtra(EXTRA_NOTIF_DISMISSED, false)
+    val remoteResults = RemoteInput.getResultsFromIntent(intent)
+    val replyText = remoteResults?.getCharSequence(EXTRA_REMOTE_REPLY_KEY)?.toString() ?: ""
+    nativeOnNotificationAction(nativeHandle, id, actionId, payload, replyText, dismissed)
+  }
+
+  private fun dispatchShortcutIntent(intent: Intent?) {
+    if (intent == null || nativeHandle == 0L) {
+      return
+    }
+    val shortcutId = intent.getStringExtra(EXTRA_SHORTCUT_ID) ?: ""
+    if (shortcutId.isEmpty()) {
+      return
+    }
+    val route = intent.getStringExtra(EXTRA_ROUTE) ?: ""
+    nativeOnShortcut(nativeHandle, shortcutId, route)
+  }
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     System.loadLibrary(nativeLibraryName)
@@ -169,6 +219,14 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
       isDynamicColorSupported(),
       savedState
     )
+
+    if (nativeHandle != 0L) {
+      val route = intent?.getStringExtra(EXTRA_ROUTE) ?: ""
+      val shortcutId = intent?.getStringExtra(EXTRA_SHORTCUT_ID) ?: ""
+      nativeSetRoute(nativeHandle, route, shortcutId)
+      dispatchNotificationIntent(intent)
+      dispatchShortcutIntent(intent)
+    }
 
     val view = RefletSurfaceView(this) { type, text, start, end ->
       if (nativeHandle != 0L) nativeImeEvent(nativeHandle, type, text, start, end) else false
@@ -218,6 +276,8 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
   override fun onNewIntent(intent: Intent?) {
     super.onNewIntent(intent)
     setIntent(intent)
+    dispatchNotificationIntent(intent)
+    dispatchShortcutIntent(intent)
     intent?.dataString?.let { data ->
       if (nativeHandle != 0L && data.isNotEmpty()) {
         nativeDeepLink(nativeHandle, data)
@@ -254,6 +314,13 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
     density = resources.displayMetrics.density.takeIf { it > 0f } ?: density
     if (nativeHandle != 0L) {
       nativeThemeChanged(nativeHandle, isNightMode(newConfig), resolveAccentArgb(), isDynamicColorSupported())
+    }
+  }
+
+  override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+    super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+    if (nativeHandle != 0L) {
+      nativeOnPipChanged(nativeHandle, isInPictureInPictureMode)
     }
   }
 
@@ -300,13 +367,15 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
     if (nativeHandle != 0L) {
       nativeResume(nativeHandle)
     }
-    if (surfaceReady) {
+    if (surfaceReady && !frameScheduled) {
+      frameScheduled = true
       Choreographer.getInstance().postFrameCallback(this)
     }
   }
 
   override fun onPause() {
     resumed = false
+    frameScheduled = false
     Choreographer.getInstance().removeFrameCallback(this)
     if (nativeHandle != 0L) {
       nativePause(nativeHandle)
@@ -322,6 +391,7 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
         backCallback = null
       }
     }
+    frameScheduled = false
     Choreographer.getInstance().removeFrameCallback(this)
     if (nativeHandle != 0L) {
       nativeDestroy(nativeHandle)
@@ -339,6 +409,7 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
     }
     if (resumed) {
       Choreographer.getInstance().removeFrameCallback(this)
+      frameScheduled = true
       Choreographer.getInstance().postFrameCallback(this)
     }
   }
@@ -357,6 +428,7 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
 
   override fun surfaceDestroyed(holder: SurfaceHolder) {
     surfaceReady = false
+    frameScheduled = false
     Choreographer.getInstance().removeFrameCallback(this)
     if (nativeHandle != 0L) {
       nativeSurfaceDestroyed(nativeHandle)
@@ -364,11 +436,57 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
   }
 
   override fun doFrame(frameTimeNanos: Long) {
+    frameScheduled = false
     if (!resumed || !surfaceReady || nativeHandle == 0L) {
       return
     }
-    nativeRenderFrame(nativeHandle, frameTimeNanos)
-    Choreographer.getInstance().postFrameCallback(this)
+    val keepAnimating = nativeRenderFrame(nativeHandle, frameTimeNanos)
+    if (keepAnimating && resumed && surfaceReady && !frameScheduled) {
+      frameScheduled = true
+      Choreographer.getInstance().postFrameCallback(this)
+    }
+  }
+
+  fun requestNextFrame() {
+    runOnUiThread {
+      if (resumed && surfaceReady && nativeHandle != 0L && !frameScheduled) {
+        frameScheduled = true
+        Choreographer.getInstance().postFrameCallback(this)
+      }
+    }
+  }
+
+  fun setPreferredFrameRate(hz: Float) {
+    runOnUiThread {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && surfaceReady) {
+        surfaceView?.holder?.surface?.setFrameRate(hz, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+      }
+    }
+  }
+
+  fun launchActivity(route: String): Boolean {
+    return try {
+      val next = Intent(this, this::class.java).apply {
+        putExtra(EXTRA_ROUTE, route)
+        addFlags(Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+      }
+      startActivity(next)
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  fun enterPipMode(): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      try {
+        enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+      } catch (_: Exception) {
+        false
+      }
+    } else {
+      false
+    }
   }
 
   override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -549,7 +667,84 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
     return true
   }
 
-  fun showNotification(id: Int, title: String, body: String, channelId: String, urgency: Int): Boolean {
+  fun createNotificationChannel(
+    id: String,
+    name: String,
+    description: String,
+    urgency: Int,
+    enableLights: Boolean,
+    enableVibration: Boolean,
+    showBadge: Boolean
+  ): Boolean {
+    if (id.isEmpty()) {
+      return false
+    }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+      return true
+    }
+    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+    val importance = when (urgency) {
+      0 -> NotificationManager.IMPORTANCE_LOW
+      2 -> NotificationManager.IMPORTANCE_HIGH
+      else -> NotificationManager.IMPORTANCE_DEFAULT
+    }
+    val chan = NotificationChannel(id, if (name.isEmpty()) id else name, importance).apply {
+      if (description.isNotEmpty()) {
+        this.description = description
+      }
+      this.enableLights(enableLights)
+      this.enableVibration(enableVibration)
+      setShowBadge(showBadge)
+    }
+    nm.createNotificationChannel(chan)
+    return true
+  }
+
+  fun deleteNotificationChannel(id: String): Boolean {
+    if (id.isEmpty()) {
+      return false
+    }
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+      return true
+    }
+    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+    nm.deleteNotificationChannel(id)
+    return true
+  }
+
+  fun cancelAllNotifications(): Boolean {
+    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+    nm.cancelAll()
+    return true
+  }
+
+  fun showNotificationRich(
+    id: Int,
+    title: String,
+    body: String,
+    channelId: String,
+    subText: String,
+    bigText: String,
+    imagePath: String,
+    groupKey: String,
+    payload: String,
+    urgency: Int,
+    style: Int,
+    progress: Int,
+    maxProgress: Int,
+    indeterminate: Boolean,
+    onlyAlertOnce: Boolean,
+    ongoing: Boolean,
+    silent: Boolean,
+    autoCancel: Boolean,
+    isGroupSummary: Boolean,
+    badgeCount: Int,
+    scheduleDelayMs: Long,
+    actionIds: Array<String>,
+    actionLabels: Array<String>,
+    actionInlineReply: BooleanArray,
+    actionPlaceholders: Array<String>
+  ): Boolean {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
       checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
     ) {
@@ -558,34 +753,294 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
     val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
     val chan = if (channelId.isEmpty()) "default" else channelId
     val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      val importance = when (urgency) {
-        0 -> NotificationManager.IMPORTANCE_LOW
-        2 -> NotificationManager.IMPORTANCE_HIGH
+      val importance = when {
+        silent -> NotificationManager.IMPORTANCE_LOW
+        urgency == 0 -> NotificationManager.IMPORTANCE_LOW
+        urgency == 2 -> NotificationManager.IMPORTANCE_HIGH
         else -> NotificationManager.IMPORTANCE_DEFAULT
       }
       if (nm.getNotificationChannel(chan) == null) {
-        nm.createNotificationChannel(NotificationChannel(chan, chan, importance))
+        val created = NotificationChannel(chan, chan, importance)
+        if (silent) {
+          created.setSound(null, null)
+          created.enableVibration(false)
+        }
+        nm.createNotificationChannel(created)
       }
       Notification.Builder(this, chan)
     } else {
       @Suppress("DEPRECATION")
       Notification.Builder(this)
     }
+
     val iconId = applicationInfo.icon.takeIf { it != 0 } ?: android.R.drawable.ic_dialog_info
-    val notif = builder
+    builder
       .setSmallIcon(iconId)
       .setContentTitle(title)
       .setContentText(body)
-      .setAutoCancel(true)
-      .build()
-    nm.notify(id, notif)
+      .setAutoCancel(autoCancel)
+      .setOnlyAlertOnce(onlyAlertOnce)
+      .setOngoing(ongoing || style == 6)
+
+    if (subText.isNotEmpty()) {
+      builder.setSubText(subText)
+    }
+    if (groupKey.isNotEmpty()) {
+      builder.setGroup(groupKey)
+      builder.setGroupSummary(isGroupSummary)
+    }
+    if (badgeCount >= 0) {
+      builder.setNumber(badgeCount)
+    }
+    if (silent && Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+      @Suppress("DEPRECATION")
+      builder.setSound(null)
+    }
+
+    when (style) {
+      1 -> {
+        val detail = if (bigText.isNotEmpty()) bigText else body
+        builder.style = Notification.BigTextStyle().bigText(detail)
+      }
+      2 -> {
+        if (imagePath.isNotEmpty()) {
+          val bmp = try {
+            BitmapFactory.decodeFile(imagePath)
+          } catch (_: Exception) {
+            null
+          }
+          if (bmp != null) {
+            builder.style = Notification.BigPictureStyle().bigPicture(bmp)
+          }
+        }
+      }
+      3 -> {
+        val inbox = Notification.InboxStyle()
+        val src = if (bigText.isNotEmpty()) bigText else body
+        for (line in src.split('\n')) {
+          inbox.addLine(line)
+        }
+        builder.style = inbox
+      }
+      4 -> {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+          val me = Person.Builder().setName(if (subText.isNotEmpty()) subText else title).build()
+          val msgStyle = Notification.MessagingStyle(me)
+          msgStyle.addMessage(if (bigText.isNotEmpty()) bigText else body, System.currentTimeMillis(), me)
+          builder.style = msgStyle
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+          @Suppress("DEPRECATION")
+          val msgStyle = Notification.MessagingStyle(if (subText.isNotEmpty()) subText else title)
+          @Suppress("DEPRECATION")
+          msgStyle.addMessage(if (bigText.isNotEmpty()) bigText else body, System.currentTimeMillis(), title)
+          builder.style = msgStyle
+        } else {
+          val detail = if (bigText.isNotEmpty()) bigText else body
+          builder.style = Notification.BigTextStyle().bigText(detail)
+        }
+      }
+      5 -> {
+        builder.setProgress(maxProgress, progress.coerceAtLeast(0), indeterminate)
+      }
+      6 -> {
+        builder.setOngoing(true)
+      }
+    }
+
+    val tapFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+      PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    } else {
+      PendingIntent.FLAG_UPDATE_CURRENT
+    }
+    val tapIntent = Intent(this, this::class.java).apply {
+      addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+      putExtra(EXTRA_NOTIF_ID, id)
+      putExtra(EXTRA_NOTIF_ACTION_ID, "")
+      putExtra(EXTRA_NOTIF_PAYLOAD, payload)
+      putExtra(EXTRA_NOTIF_DISMISSED, false)
+    }
+    builder.setContentIntent(PendingIntent.getActivity(this, id * 10, tapIntent, tapFlags))
+
+    val actionCount = actionIds.size
+      .coerceAtMost(actionLabels.size)
+      .coerceAtMost(3)
+    for (i in 0 until actionCount) {
+      val aId = actionIds[i]
+      val aLabel = actionLabels[i]
+      val isReply = i < actionInlineReply.size && actionInlineReply[i]
+      val placeholder = if (i < actionPlaceholders.size) actionPlaceholders[i] else ""
+      val actIntent = Intent(this, this::class.java).apply {
+        addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        putExtra(EXTRA_NOTIF_ID, id)
+        putExtra(EXTRA_NOTIF_ACTION_ID, aId)
+        putExtra(EXTRA_NOTIF_PAYLOAD, payload)
+        putExtra(EXTRA_NOTIF_DISMISSED, false)
+      }
+      val actFlags = if (isReply && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+      } else {
+        PendingIntent.FLAG_UPDATE_CURRENT
+      }
+      val pi = PendingIntent.getActivity(this, id * 10 + i + 1, actIntent, actFlags)
+      val actionBuilder = Notification.Action.Builder(Icon.createWithResource(this, iconId), aLabel, pi)
+      if (isReply) {
+        val ri = RemoteInput.Builder(EXTRA_REMOTE_REPLY_KEY)
+          .setLabel(if (placeholder.isNotEmpty()) placeholder else aLabel)
+          .build()
+        actionBuilder.addRemoteInput(ri)
+      }
+      builder.addAction(actionBuilder.build())
+    }
+
+    val notif = builder.build()
+    if (scheduleDelayMs > 0L) {
+      Handler(Looper.getMainLooper()).postDelayed({
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+          checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        ) {
+          nm.notify(id, notif)
+        }
+      }, scheduleDelayMs)
+    } else {
+      nm.notify(id, notif)
+    }
     return true
+  }
+
+  fun showNotification(id: Int, title: String, body: String, channelId: String, urgency: Int): Boolean {
+    return showNotificationRich(
+      id = id,
+      title = title,
+      body = body,
+      channelId = channelId,
+      subText = "",
+      bigText = "",
+      imagePath = "",
+      groupKey = "",
+      payload = "",
+      urgency = urgency,
+      style = 0,
+      progress = 0,
+      maxProgress = 0,
+      indeterminate = false,
+      onlyAlertOnce = false,
+      ongoing = false,
+      silent = false,
+      autoCancel = true,
+      isGroupSummary = false,
+      badgeCount = -1,
+      scheduleDelayMs = 0L,
+      actionIds = emptyArray(),
+      actionLabels = emptyArray(),
+      actionInlineReply = BooleanArray(0),
+      actionPlaceholders = emptyArray()
+    )
   }
 
   fun cancelNotification(id: Int): Boolean {
     val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
     nm.cancel(id)
     return true
+  }
+
+  private fun buildShortcutInfo(id: String, shortLabel: String, longLabel: String, route: String): ShortcutInfo {
+    val launchIntent = Intent(this, this::class.java).apply {
+      action = Intent.ACTION_VIEW
+      putExtra(EXTRA_SHORTCUT_ID, id)
+      putExtra(EXTRA_ROUTE, route)
+    }
+    return ShortcutInfo.Builder(this, id)
+      .setShortLabel(if (shortLabel.isNotEmpty()) shortLabel else id)
+      .setLongLabel(if (longLabel.isNotEmpty()) longLabel else if (shortLabel.isNotEmpty()) shortLabel else id)
+      .setIntent(launchIntent)
+      .build()
+  }
+
+  fun setDynamicShortcuts(
+    ids: Array<String>,
+    shortLabels: Array<String>,
+    longLabels: Array<String>,
+    routes: Array<String>
+  ): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) {
+      return false
+    }
+    val sm = getSystemService(ShortcutManager::class.java) ?: return false
+    val count = ids.size.coerceAtMost(shortLabels.size)
+    val list = ArrayList<ShortcutInfo>(count)
+    for (i in 0 until count) {
+      val longLabel = if (i < longLabels.size) longLabels[i] else shortLabels[i]
+      val route = if (i < routes.size) routes[i] else ""
+      list.add(buildShortcutInfo(ids[i], shortLabels[i], longLabel, route))
+    }
+    return try {
+      sm.dynamicShortcuts = list
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  fun pushDynamicShortcut(id: String, shortLabel: String, longLabel: String, route: String): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1 || id.isEmpty()) {
+      return false
+    }
+    val sm = getSystemService(ShortcutManager::class.java) ?: return false
+    val info = buildShortcutInfo(id, shortLabel, longLabel, route)
+    return try {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        sm.pushDynamicShortcut(info)
+        true
+      } else {
+        sm.addDynamicShortcuts(listOf(info))
+      }
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  fun removeDynamicShortcuts(ids: Array<String>): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) {
+      return false
+    }
+    val sm = getSystemService(ShortcutManager::class.java) ?: return false
+    return try {
+      sm.removeDynamicShortcuts(ids.toList())
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  fun removeAllDynamicShortcuts(): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N_MR1) {
+      return false
+    }
+    val sm = getSystemService(ShortcutManager::class.java) ?: return false
+    return try {
+      sm.removeAllDynamicShortcuts()
+      true
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  fun requestPinShortcut(id: String, shortLabel: String, longLabel: String, route: String): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || id.isEmpty()) {
+      return false
+    }
+    val sm = getSystemService(ShortcutManager::class.java) ?: return false
+    if (!sm.isRequestPinShortcutSupported) {
+      return false
+    }
+    val info = buildShortcutInfo(id, shortLabel, longLabel, route)
+    return try {
+      sm.requestPinShortcut(info, null)
+    } catch (_: Exception) {
+      false
+    }
   }
 
   fun getClipboardText(): String {
@@ -613,5 +1068,12 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
     private const val STATE_BUNDLE_KEY = "reflet_app_state"
     private const val REQ_POST_NOTIFICATIONS = 0x5246
     private const val REQ_FILE_PICKER = 0x5247
+    private const val EXTRA_ROUTE = "dev.reflet.extra.ROUTE"
+    private const val EXTRA_SHORTCUT_ID = "dev.reflet.extra.SHORTCUT_ID"
+    private const val EXTRA_NOTIF_ID = "dev.reflet.extra.NOTIF_ID"
+    private const val EXTRA_NOTIF_ACTION_ID = "dev.reflet.extra.NOTIF_ACTION_ID"
+    private const val EXTRA_NOTIF_PAYLOAD = "dev.reflet.extra.NOTIF_PAYLOAD"
+    private const val EXTRA_NOTIF_DISMISSED = "dev.reflet.extra.NOTIF_DISMISSED"
+    private const val EXTRA_REMOTE_REPLY_KEY = "dev.reflet.extra.REPLY_TEXT"
   }
 }
