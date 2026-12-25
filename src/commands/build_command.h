@@ -12,6 +12,7 @@ namespace reflet::cli {
 
   struct BuildOptions {
     std::string preset{};
+    std::string platform{"host"};
     std::string config_file{"reflet.toml"};
     bool strip{false};
     bool pack{false};

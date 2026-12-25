@@ -8,6 +8,7 @@
 #include "commands/kit_command.h"
 #include "commands/pack_command.h"
 #include "commands/patch_command.h"
+#include "commands/platform_command.h"
 #include "commands/release_command.h"
 #include "github/kit_manifest.h"
 #include "github/publish_client.h"
@@ -596,6 +597,12 @@ namespace {
     EXPECT_TRUE(!ec && (st.permissions() & fs::perms::owner_exec) != fs::perms::none);
 #endif
 
+    // Second apply must be idempotent (skipped=1)
+    const auto idem =
+        cli::runProcess({REFLET_CLI_BIN_PATH, "apply", "--patch", cli::pathToUtf8(fpatch), "--target",
+                         cli::pathToUtf8(f_target), "--ed25519-pub", cli::pathToUtf8(keys / "ota_ed25519.pub")});
+    EXPECT_TRUE(idem.launched && idem.exit_code == 0 && idem.stdout_text.find("skipped=1") != std::string::npos);
+
     // 2. Multi-file directory diff/apply (add + modify + delete)
     const fs::path dir_v1 = tmp / "dir_v1";
     const fs::path dir_v2 = tmp / "dir_v2";
@@ -698,6 +705,74 @@ namespace {
     fs::remove_all(tmp, ec);
   }
 
+  void testMultiplatformScaffolding() {
+    const fs::path tmp = makeTempDir("multiplat");
+    cli::CliContext ctx;
+
+    // 1. All 5 platforms with --org dev.reflet
+    cli::CreateOptions all_opts;
+    all_opts.name = "MultiApp";
+    all_opts.parent_dir = cli::pathToUtf8(tmp);
+    all_opts.tmpl = "app";
+    all_opts.platforms = "android,linux,macos,windows,web";
+    all_opts.org = "dev.reflet";
+    all_opts.ota = true;
+    EXPECT_TRUE(cli::runCreateCommand(ctx, all_opts) == 0);
+
+    const fs::path multi = tmp / "MultiApp";
+    EXPECT_TRUE(fs::is_regular_file(multi / "android" / "settings.gradle.kts"));
+    EXPECT_TRUE(fs::is_regular_file(multi / "android" / "build.gradle.kts"));
+    EXPECT_TRUE(fs::is_regular_file(multi / "android" / "app" / "build.gradle.kts"));
+    EXPECT_TRUE(fs::is_regular_file(multi / "android" / "app" / "src" / "main" / "AndroidManifest.xml"));
+    EXPECT_TRUE(fs::is_regular_file(multi / "android" / "app" / "src" / "main" / "java" / "dev" / "reflet" /
+                                    "multiapp" / "MainActivity.kt"));
+    EXPECT_TRUE(fs::is_regular_file(multi / "src" / "android_bridge.cpp"));
+    EXPECT_TRUE(fs::is_regular_file(multi / "macos" / "Info.plist"));
+    EXPECT_TRUE(fs::is_regular_file(multi / "windows" / "app.manifest"));
+    EXPECT_TRUE(fs::is_regular_file(multi / "windows" / "app.rc"));
+    EXPECT_TRUE(fs::is_regular_file(multi / "linux" / "multiapp.desktop"));
+    EXPECT_TRUE(fs::is_regular_file(multi / "web" / "index.html"));
+
+    const auto multi_cm = cli::readAllText(multi / "CMakeLists.txt");
+    EXPECT_TRUE(multi_cm.has_value());
+    EXPECT_TRUE(multi_cm->find("if(ANDROID)") != std::string::npos);
+    EXPECT_TRUE(multi_cm->find("add_library(MultiApp SHARED src/main.cpp src/android_bridge.cpp)") !=
+                std::string::npos);
+    EXPECT_TRUE(multi_cm->find("elseif(EMSCRIPTEN)") != std::string::npos);
+    EXPECT_TRUE(multi_cm->find("MACOSX_BUNDLE TRUE") != std::string::npos);
+
+    const auto man = cli::readAllText(multi / "android" / "app" / "src" / "main" / "AndroidManifest.xml");
+    EXPECT_TRUE(man.has_value() && man->find("android.permission.INTERNET") != std::string::npos);
+
+    // 2. Single-platform create -> no other folders -> platform add android -> platform remove android --delete
+    cli::CreateOptions single_opts;
+    single_opts.name = "SingleApp";
+    single_opts.parent_dir = cli::pathToUtf8(tmp);
+    single_opts.tmpl = "app";
+    single_opts.platforms = "linux";
+    EXPECT_TRUE(cli::runCreateCommand(ctx, single_opts) == 0);
+
+    const fs::path single = tmp / "SingleApp";
+    EXPECT_TRUE(fs::is_directory(single / "linux"));
+    EXPECT_TRUE(!fs::exists(single / "android"));
+    EXPECT_TRUE(!fs::exists(single / "macos"));
+    EXPECT_TRUE(!fs::exists(single / "windows"));
+    EXPECT_TRUE(!fs::exists(single / "web"));
+
+    const std::string single_toml = cli::pathToUtf8(single / "reflet.toml");
+    EXPECT_TRUE(cli::runPlatformAddCommand("android", single_toml) == 0);
+    EXPECT_TRUE(fs::is_regular_file(single / "android" / "settings.gradle.kts"));
+    EXPECT_TRUE(fs::is_regular_file(single / "src" / "android_bridge.cpp"));
+    EXPECT_TRUE(cli::runPlatformListCommand(single_toml) == 0);
+
+    EXPECT_TRUE(cli::runPlatformRemoveCommand("android", true, single_toml) == 0);
+    EXPECT_TRUE(!fs::exists(single / "android"));
+    EXPECT_TRUE(!fs::exists(single / "src" / "android_bridge.cpp"));
+
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+  }
+
 }  // namespace
 
 int main() {
@@ -710,6 +785,7 @@ int main() {
   testUnofficialKitAddAndRemove();
   testDeltaAndCompressionPatch();
   testDiffApplyAndStaticCdn();
+  testMultiplatformScaffolding();
   testCliBinarySmoke();
 
   if (g_failures > 0) {

@@ -473,6 +473,7 @@ namespace reflet::cli {
       fs::path staged_path;
       fs::path backup_path;
       bool is_delete{false};
+      bool is_skipped{false};
       bool executable{false};
       bool existed_before{false};
       std::vector<uint8_t> decoded;
@@ -480,6 +481,7 @@ namespace reflet::cli {
 
     std::vector<PlannedOp> ops;
     ops.reserve(files.size());
+    std::size_t skipped_count = 0u;
 
     // Phase 1: Validate all entries, base hashes, decoded payloads, and target hashes BEFORE touching disk.
     for (const auto& item : files) {
@@ -518,6 +520,32 @@ namespace reflet::cli {
           return 1;
         }
       }
+
+      if (action == "delete") {
+        op.is_delete = true;
+        if (!op.existed_before) {
+          op.is_skipped = true;
+          ++skipped_count;
+          ops.push_back(std::move(op));
+          continue;
+        }
+      } else if (action == "upsert") {
+        op.is_delete = false;
+        // Idempotent fast-path: if target already matches target_size + target_sha256, skip decoding/writing.
+        if (base_bytes && base_bytes->size() == target_size && toHex(fpak::Sha256::hash(*base_bytes)) == target_sha) {
+          if (!opts.dry_run && executable) {
+            static_cast<void>(setExecutableBit(op.dest_path, true));
+          }
+          op.is_skipped = true;
+          ++skipped_count;
+          ops.push_back(std::move(op));
+          continue;
+        }
+      } else {
+        std::fprintf(stderr, "ERROR: Unknown manifest action '%s' for '%s'.\n", action.c_str(), rel.c_str());
+        return 1;
+      }
+
       if (!base_sha.empty()) {
         if (!base_bytes) {
           std::fprintf(stderr, "ERROR: Base file missing for '%s' (expected sha256=%s).\n", rel.c_str(),
@@ -531,10 +559,7 @@ namespace reflet::cli {
         }
       }
 
-      if (action == "delete") {
-        op.is_delete = true;
-      } else if (action == "upsert") {
-        op.is_delete = false;
+      if (!op.is_delete) {
         const std::optional<std::span<const uint8_t>> base_span =
             base_bytes ? std::optional<std::span<const uint8_t>>(*base_bytes) : std::nullopt;
         const fpak::Status dec_st = view->decodeEntry(*id_opt, base_span, op.decoded);
@@ -552,18 +577,15 @@ namespace reflet::cli {
           std::fprintf(stderr, "ERROR: Decoded SHA-256 mismatch for '%s'.\n", rel.c_str());
           return 1;
         }
-      } else {
-        std::fprintf(stderr, "ERROR: Unknown manifest action '%s' for '%s'.\n", action.c_str(), rel.c_str());
-        return 1;
       }
 
       ops.push_back(std::move(op));
     }
 
     if (opts.dry_run) {
-      std::printf("Dry run OK (%zu operation(s)):\n", ops.size());
+      std::printf("Dry run OK (%zu operation(s), skipped=%zu):\n", ops.size(), skipped_count);
       for (const auto& op : ops) {
-        std::printf("  [%s] %s%s\n", op.is_delete ? "DELETE" : "UPSERT", op.rel_path.c_str(),
+        std::printf("  [%s] %s%s\n", op.is_skipped ? "SKIP" : (op.is_delete ? "DELETE" : "UPSERT"), op.rel_path.c_str(),
                     op.executable ? " (+x)" : "");
       }
       return 0;
@@ -603,6 +625,9 @@ namespace reflet::cli {
 
     for (std::size_t i = 0; i < ops.size(); ++i) {
       auto& op = ops[i];
+      if (op.is_skipped) {
+        continue;
+      }
       if (!op.dest_path.parent_path().empty()) {
         fs::create_directories(op.dest_path.parent_path(), ec);
         if (ec) {
@@ -637,6 +662,10 @@ namespace reflet::cli {
     std::size_t committed = 0u;
     bool commit_ok = true;
     for (const auto& op : ops) {
+      if (op.is_skipped) {
+        ++committed;
+        continue;
+      }
       if (op.is_delete) {
         if (op.existed_before) {
           fs::remove(op.dest_path, ec);
@@ -663,6 +692,9 @@ namespace reflet::cli {
       std::error_code rec;
       for (std::size_t i = committed; i-- > 0;) {
         const auto& op = ops[i];
+        if (op.is_skipped) {
+          continue;
+        }
         if (op.existed_before && !op.backup_path.empty()) {
           fs::copy_file(op.backup_path, op.dest_path, fs::copy_options::overwrite_existing, rec);
           rec.clear();
@@ -679,7 +711,8 @@ namespace reflet::cli {
     if (own_backup_dir) {
       fs::remove_all(backup_root, ec);
     }
-    std::printf("Applied %zu operation(s) to %s.\n", ops.size(), opts.target_path.c_str());
+    std::printf("Applied %zu operation(s) to %s (skipped=%zu).\n", ops.size() - skipped_count, opts.target_path.c_str(),
+                skipped_count);
     return 0;
   }
 

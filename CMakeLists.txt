@@ -124,6 +124,8 @@ add_library(reflet_cli_base STATIC
   src/commands/kit_command.cpp
   src/commands/pack_command.cpp
   src/commands/patch_command.cpp
+  src/commands/platform_command.cpp
+  src/commands/platform_scaffold.cpp
   src/commands/release_command.cpp
   src/commands/setup_command.cpp
 )

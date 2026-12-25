@@ -1,6 +1,7 @@
 #include "commands/create_command.h"
 
 #include "commands/config_command.h"
+#include "commands/platform_scaffold.h"
 #include "github/kit_manifest.h"
 #include "github/registry.h"
 #include "platform/paths.h"
@@ -59,12 +60,23 @@ namespace reflet::cli {
       return github_mode ? ("Reflet::Kit::" + pascal) : ("RefletKit" + pascal);
     }
 
-    std::string renderRefletToml(const CreateOptions& opts, const std::vector<std::string>& kits) {
+    std::string renderRefletToml(const CreateOptions& opts,
+                                 const std::vector<std::string>& kits,
+                                 const std::vector<std::string>& platforms) {
       std::string out;
       out += "[project]\n";
       out += "name = \"" + opts.name + "\"\n";
       out += "version = \"0.1.0\"\n";
-      out += "template = \"" + opts.tmpl + "\"\n\n";
+      out += "template = \"" + opts.tmpl + "\"\n";
+      out += "org = \"" + opts.org + "\"\n";
+      out += "platforms = [";
+      for (std::size_t i = 0; i < platforms.size(); ++i) {
+        if (i > 0) {
+          out += ", ";
+        }
+        out += "\"" + platforms[i] + "\"";
+      }
+      out += "]\n\n";
 
       out += "[engine]\n";
       out += "standard = \"26\"\n";
@@ -205,19 +217,57 @@ namespace reflet::cli {
       out += "  reflet_link_project_kits(reflet_project_kits)\n";
       out += "endif()\n\n";
 
-      out += "add_executable(" + opts.name + " src/main.cpp)\n";
-      out += "target_link_libraries(" + opts.name + " PRIVATE\n";
-      out += "  RefletUi\n";
-      out += "  RefletWindowing\n";
-      out += "  reflet_project_kits\n";
-      out += ")\n";
+      const std::string slug = projectSlug(opts.name);
+      out += "if(ANDROID)\n";
+      out += "  add_library(" + opts.name + " SHARED src/main.cpp src/android_bridge.cpp)\n";
+      out += "  target_link_libraries(" + opts.name + " PRIVATE\n";
+      out += "    android\n";
+      out += "    log\n";
+      out += "    RefletUi\n";
+      out += "    RefletWindowing\n";
+      out += "    reflet_project_kits\n";
+      out += "  )\n";
+      out += "elseif(EMSCRIPTEN)\n";
+      out += "  add_executable(" + opts.name + " src/main.cpp)\n";
+      out += "  set_target_properties(" + opts.name + " PROPERTIES SUFFIX \".html\")\n";
+      out += "  target_link_options(" + opts.name +
+             " PRIVATE \"-sUSE_WEBGL2=1\" \"-sFULL_ES3=1\" \"-sALLOW_MEMORY_GROWTH=1\" "
+             "\"--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/index.html\")\n";
+      out += "  target_link_libraries(" + opts.name + " PRIVATE\n";
+      out += "    RefletUi\n";
+      out += "    RefletWindowing\n";
+      out += "    reflet_project_kits\n";
+      out += "  )\n";
+      out += "else()\n";
+      out += "  add_executable(" + opts.name + " src/main.cpp)\n";
+      out += "  if(APPLE)\n";
+      out += "    set_target_properties(" + opts.name +
+             " PROPERTIES MACOSX_BUNDLE TRUE MACOSX_BUNDLE_INFO_PLIST "
+             "\"${CMAKE_CURRENT_SOURCE_DIR}/macos/Info.plist\")\n";
+      out += "  elseif(WIN32)\n";
+      out += "    if(EXISTS \"${CMAKE_CURRENT_SOURCE_DIR}/windows/app.rc\")\n";
+      out += "      target_sources(" + opts.name + " PRIVATE \"${CMAKE_CURRENT_SOURCE_DIR}/windows/app.rc\")\n";
+      out += "    endif()\n";
+      out += "  elseif(UNIX)\n";
+      out += "    if(EXISTS \"${CMAKE_CURRENT_SOURCE_DIR}/linux/" + slug + ".desktop\")\n";
+      out += "      install(TARGETS " + opts.name + " RUNTIME DESTINATION bin)\n";
+      out += "      install(FILES \"${CMAKE_CURRENT_SOURCE_DIR}/linux/" + slug +
+             ".desktop\" DESTINATION share/applications)\n";
+      out += "    endif()\n";
+      out += "  endif()\n";
+      out += "  target_link_libraries(" + opts.name + " PRIVATE\n";
+      out += "    RefletUi\n";
+      out += "    RefletWindowing\n";
+      out += "    reflet_project_kits\n";
+      out += "  )\n";
+      out += "endif()\n";
       return out;
     }
 
-    std::string renderCMakePresets(std::string_view name) {
+    std::string renderCMakePresets(std::string_view name, bool has_web) {
       json presets;
       presets["version"] = 6;
-      presets["configurePresets"] = json::array({
+      json cfg = json::array({
           {
               {"name", "debug"},
               {"displayName", std::string(name) + " Debug (Ninja)"},
@@ -233,10 +283,22 @@ namespace reflet::cli {
               {"cacheVariables", {{"CMAKE_BUILD_TYPE", "Release"}}},
           },
       });
-      presets["buildPresets"] = json::array({
+      json bld = json::array({
           {{"name", "debug"}, {"configurePreset", "debug"}},
           {{"name", "release"}, {"configurePreset", "release"}},
       });
+      if (has_web) {
+        cfg.push_back({
+            {"name", "web"},
+            {"displayName", std::string(name) + " Web (Emscripten)"},
+            {"generator", "Ninja"},
+            {"binaryDir", "${sourceDir}/build/web"},
+            {"cacheVariables", {{"CMAKE_BUILD_TYPE", "Release"}}},
+        });
+        bld.push_back({{"name", "web"}, {"configurePreset", "web"}});
+      }
+      presets["configurePresets"] = std::move(cfg);
+      presets["buildPresets"] = std::move(bld);
       return presets.dump(2) + "\n";
     }
 
@@ -427,9 +489,17 @@ namespace reflet::cli {
     fs::create_directories(project_dir / "src", ec);
     fs::create_directories(project_dir / "assets", ec);
 
+    std::vector<std::string> platforms;
+    std::string plat_err;
+    if (!parsePlatformList(opts.platforms, platforms, plat_err)) {
+      std::fprintf(stderr, "ERROR: %s\n", plat_err.c_str());
+      return 1;
+    }
+    const bool has_web = std::find(platforms.begin(), platforms.end(), "web") != platforms.end();
+
     const fs::path toml_path = project_dir / "reflet.toml";
     const fs::path cfg_path = project_dir / "reflet.config.cmake";
-    if (!writeAllText(toml_path, renderRefletToml(opts, kits))) {
+    if (!writeAllText(toml_path, renderRefletToml(opts, kits, platforms))) {
       std::fprintf(stderr, "ERROR: Failed to write %s\n", pathToUtf8(toml_path).c_str());
       return 1;
     }
@@ -452,7 +522,7 @@ namespace reflet::cli {
 
     const bool ok =
         writeAllText(project_dir / "CMakeLists.txt", renderCMakeLists(opts, reflet_path, kits, reg_ptr)) &&
-        writeAllText(project_dir / "CMakePresets.json", renderCMakePresets(opts.name)) &&
+        writeAllText(project_dir / "CMakePresets.json", renderCMakePresets(opts.name, has_web)) &&
         writeAllText(project_dir / "src" / "main.cpp", renderMainCpp(opts.name, opts.tmpl, opts.preset)) &&
         writeAllText(project_dir / "assets" / ".gitkeep", "") &&
         writeAllText(project_dir / ".gitignore", "build/\nCMake/build/\n*.fpak\n*.rpatch\n.reflet_assets.lock.json\n");
@@ -461,11 +531,26 @@ namespace reflet::cli {
       return 1;
     }
 
+    std::vector<std::string> plat_files;
+    PlatformScaffoldOptions sopts;
+    sopts.name = opts.name;
+    sopts.org = opts.org;
+    sopts.ota = opts.ota;
+    for (const auto& p : platforms) {
+      if (!scaffoldPlatform(project_dir, p, sopts, plat_files, plat_err)) {
+        std::fprintf(stderr, "ERROR: %s\n", plat_err.c_str());
+        return 1;
+      }
+    }
+
     std::printf("Created Reflet project '%s' in %s (kit-source=%s)\n", opts.name.c_str(),
                 pathToUtf8(project_dir).c_str(), opts.kit_source.c_str());
     for (const char* rel : {"reflet.toml", "reflet.config.cmake", "reflet.kits.cmake", "CMakeLists.txt",
                             "CMakePresets.json", "src/main.cpp", "assets/.gitkeep", ".gitignore"}) {
       std::printf("  + %s\n", rel);
+    }
+    for (const auto& rel : plat_files) {
+      std::printf("  + %s\n", rel.c_str());
     }
     return 0;
   }

@@ -23,6 +23,8 @@ namespace reflet::cli {
     bool traceql{false};
     bool ota{false};
     std::string reflet_path{};
+    std::string platforms{};
+    std::string org{"com.example"};
   };
 
   [[nodiscard]] int runCreateCommand(const CliContext& ctx, const CreateOptions& opts);

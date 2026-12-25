@@ -88,10 +88,49 @@ namespace reflet::cli {
       }
     }
 
+    const std::string plat = toLowerAscii(opts.platform);
+    ProcessOptions popts;
+    popts.inherit_stdio = true;
+
+    if (plat == "android") {
+      const fs::path gradlew = fs::path("android") / (hostOsName() == "windows" ? "gradlew.bat" : "gradlew");
+      std::vector<std::string> cmd;
+      if (fs::is_regular_file(gradlew, ec) && !ec) {
+        cmd = {pathToUtf8(fs::absolute(gradlew)), "assembleRelease"};
+      } else if (const auto gradle = ctx.findTool("gradle")) {
+        cmd = {pathToUtf8(*gradle), "assembleRelease"};
+      } else {
+        std::fprintf(stderr, "ERROR: Neither android/gradlew nor gradle found on PATH.\n");
+        return 1;
+      }
+      popts.cwd = fs::path("android");
+      std::printf("+ %s\n", formatCommand(cmd).c_str());
+      const ProcessResult res = runProcess(cmd, popts);
+      return res.launched ? res.exit_code : 1;
+    }
+
     const auto cmake = ctx.findTool("cmake");
     if (!cmake) {
       std::fprintf(stderr, "ERROR: cmake not found on PATH.\n");
       return 1;
+    }
+
+    if (plat == "web") {
+      const auto emcmake = ctx.findTool("emcmake");
+      if (!emcmake) {
+        std::fprintf(stderr, "ERROR: emcmake (Emscripten SDK) not found on PATH.\n");
+        return 1;
+      }
+      std::vector<std::string> cfg_cmd = {pathToUtf8(*emcmake), pathToUtf8(*cmake), "-B", "build/web", "-G", "Ninja"};
+      std::printf("+ %s\n", formatCommand(cfg_cmd).c_str());
+      const ProcessResult cfg_res = runProcess(cfg_cmd, popts);
+      if (!cfg_res.launched || cfg_res.exit_code != 0) {
+        return cfg_res.launched ? cfg_res.exit_code : 1;
+      }
+      std::vector<std::string> bld_cmd = {pathToUtf8(*cmake), "--build", "build/web"};
+      std::printf("+ %s\n", formatCommand(bld_cmd).c_str());
+      const ProcessResult bld_res = runProcess(bld_cmd, popts);
+      return bld_res.launched ? bld_res.exit_code : 1;
     }
 
     std::vector<std::string> cfg_cmd = {pathToUtf8(*cmake)};
@@ -101,8 +140,6 @@ namespace reflet::cli {
       cfg_cmd.insert(cfg_cmd.end(), {"-B", "build"});
     }
     std::printf("+ %s\n", formatCommand(cfg_cmd).c_str());
-    ProcessOptions popts;
-    popts.inherit_stdio = true;
     const ProcessResult cfg_res = runProcess(cfg_cmd, popts);
     if (!cfg_res.launched || cfg_res.exit_code != 0) {
       return cfg_res.launched ? cfg_res.exit_code : 1;

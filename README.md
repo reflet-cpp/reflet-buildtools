@@ -9,7 +9,8 @@ Cross-platform C++23 CLI for creating, configuring, packaging, subsetting, and O
 ```bash
 reflet doctor [-v] [--json]
 reflet setup [--tool hb-subset|shaderc|msdf-atlas-gen|all] [--check]
-reflet create my-app --template material --kit-source submodule|github|local --ota --strip-fonts
+reflet create my-app --template material --platforms android,linux,macos,windows,web --org dev.reflet --ota
+reflet platform <list|add|remove>
 reflet config sync [--file reflet.toml] [--out reflet.config.cmake]
 reflet pack --out app.fpak --assets assets --compression zstd --ed25519-key ota_ed25519.key
 reflet font bake-fmts atlas.bin atlas.json font.fmts [--generate ...]

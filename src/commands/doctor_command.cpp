@@ -235,6 +235,40 @@ namespace reflet::cli {
           out.push_back({g, "Android SDK/NDK", CheckStatus::Warn, "ANDROID_HOME / ANDROID_NDK_HOME not set",
                          "Optional: install Android SDK & NDK for mobile builds."});
         }
+        if (const auto java = ctx.findTool("java")) {
+          out.push_back({g, "Java (JDK)", CheckStatus::Ok, pathToUtf8(*java), ""});
+        } else {
+          out.push_back({g, "Java (JDK)", CheckStatus::Warn, "java not found on PATH",
+                         "Optional: needed for Android Gradle builds."});
+        }
+        if (const auto gradle = ctx.findTool("gradle")) {
+          out.push_back({g, "Gradle", CheckStatus::Ok, pathToUtf8(*gradle), ""});
+        } else {
+          out.push_back({g, "Gradle", CheckStatus::Warn, "gradle not found on PATH",
+                         "Optional: Android Studio ships Gradle wrapper (./gradlew)."});
+        }
+      }
+
+      // 3b. Web & Apple Toolchains (optional)
+      {
+        const std::string g = "Cross-Platform Targets";
+        if (const auto emcmake = ctx.findTool("emcmake")) {
+          out.push_back({g, "Emscripten (emcmake)", CheckStatus::Ok, pathToUtf8(*emcmake), ""});
+        } else {
+          out.push_back({g, "Emscripten (emcmake)", CheckStatus::Warn, "emcmake not found on PATH",
+                         "Optional: source emsdk_env.sh for Web builds."});
+        }
+        if (const auto emcc = ctx.findTool("emcc")) {
+          out.push_back({g, "Emscripten (emcc)", CheckStatus::Ok, pathToUtf8(*emcc), ""});
+        }
+#if defined(__APPLE__)
+        if (const auto xc = ctx.findTool("xcodebuild")) {
+          out.push_back({g, "Xcode (xcodebuild)", CheckStatus::Ok, pathToUtf8(*xc), ""});
+        } else {
+          out.push_back({g, "Xcode (xcodebuild)", CheckStatus::Warn, "xcodebuild not found",
+                         "Optional: install Xcode for macOS bundles."});
+        }
+#endif
       }
 
       // 4. Desktop & Graphics

@@ -10,6 +10,7 @@
 #include "commands/kit_command.h"
 #include "commands/pack_command.h"
 #include "commands/patch_command.h"
+#include "commands/platform_command.h"
 #include "commands/release_command.h"
 #include "commands/setup_command.h"
 #include "github/publish_client.h"
@@ -114,6 +115,12 @@ int main(int argc, char** argv) {
   reflet::cli::PatchVerifyOptions patch_verify_opts;
   reflet::cli::DiffOptions diff_opts;
   reflet::cli::ApplyOptions apply_opts;
+  struct PlatformArgs {
+    std::string spec;
+    bool delete_files{false};
+    std::string file{"reflet.toml"};
+  } platform_args;
+
   reflet::cli::BuildOptions build_opts;
   reflet::cli::BuildOptions run_opts;
 
@@ -153,6 +160,9 @@ int main(int argc, char** argv) {
     cmd->add_flag("--traceql", create_opts.traceql, "Enable TraceQL telemetry bridge");
     cmd->add_flag("--ota", create_opts.ota, "Add Shorebird-style [patch] OTA section and ota kit");
     cmd->add_option("--reflet-path", create_opts.reflet_path, "Path to Reflet engine checkout");
+    cmd->add_option("--platforms", create_opts.platforms,
+                    "Target platforms CSV: linux,windows,macos,android,web (aliases: desktop, mobile, all)");
+    cmd->add_option("--org", create_opts.org, "Reverse-DNS organization identifier (default: com.example)");
     cmd->callback([&, kits_opt]() {
       create_opts.kits_specified = kits_opt->count() > 0;
       exit_code = reflet::cli::runCreateCommand(ctx, create_opts);
@@ -525,10 +535,37 @@ int main(int argc, char** argv) {
     cmd->callback([&]() { exit_code = reflet::cli::runApplyCommand(apply_opts); });
   }
 
+  // reflet platform <list|add|remove>
+  {
+    auto* plat = app.add_subcommand("platform", "Manage multiplatform target folders in reflet.toml");
+    plat->require_subcommand(1);
+
+    auto* plist = plat->add_subcommand("list", "List enabled platforms and folder status");
+    plist->add_option("--file", platform_args.file, "Path to reflet.toml");
+    plist->callback([&]() { exit_code = reflet::cli::runPlatformListCommand(platform_args.file); });
+
+    auto* padd = plat->add_subcommand("add", "Scaffold platform folder(s) and enable in reflet.toml");
+    padd->add_option("platform", platform_args.spec, "android | macos | windows | linux | web | all")->required();
+    padd->add_option("--file", platform_args.file, "Path to reflet.toml");
+    padd->callback([&]() { exit_code = reflet::cli::runPlatformAddCommand(platform_args.spec, platform_args.file); });
+
+    auto* prm = plat->add_subcommand("remove", "Disable a platform in reflet.toml");
+    prm->add_option("platform", platform_args.spec, "android | macos | windows | linux | web")->required();
+    prm->add_flag("--delete", platform_args.delete_files, "Delete the platform folder");
+    prm->add_option("--file", platform_args.file, "Path to reflet.toml");
+    prm->callback([&]() {
+      exit_code =
+          reflet::cli::runPlatformRemoveCommand(platform_args.spec, platform_args.delete_files, platform_args.file);
+    });
+  }
+
   // reflet build
   {
     auto* cmd = app.add_subcommand("build", "Sync config/kits CMake, optionally strip/pack assets, and build");
     cmd->add_option("--preset", build_opts.preset, "CMake configure/build preset");
+    cmd->add_option("--platform", build_opts.platform,
+                    "Target platform: host | linux | windows | macos | android | web")
+        ->check(CLI::IsMember({"host", "linux", "windows", "macos", "android", "web"}));
     cmd->add_option("--config", build_opts.config_file, "Path to reflet.toml");
     cmd->add_flag("--strip", build_opts.strip, "Run `reflet assets strip` before building");
     cmd->add_flag("--pack", build_opts.pack, "Run `reflet assets pack` before building");
