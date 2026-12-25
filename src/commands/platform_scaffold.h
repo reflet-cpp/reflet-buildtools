@@ -33,6 +33,10 @@ namespace reflet::cli {
     std::vector<std::string> android_permissions{};
     std::string android_orientation{};
     bool android_predictive_back{true};
+    std::string android_sign_store_file{};
+    std::string android_sign_store_password{};
+    std::string android_sign_key_alias{};
+    std::string android_sign_key_password{};
 
     std::string win_company{};
     std::string win_copyright{};

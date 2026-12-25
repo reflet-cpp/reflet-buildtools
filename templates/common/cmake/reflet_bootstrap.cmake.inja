@@ -100,6 +100,11 @@ else()
   )
 endif()
 
+if(NOT REFLET_ENABLE_RTTI)
+  target_compile_options({{ cmake_target }} PRIVATE
+    $<$<COMPILE_LANGUAGE:CXX>:$<IF:$<CXX_COMPILER_ID:MSVC>,/GR-,-fno-rtti>>)
+endif()
+
 target_compile_definitions({{ cmake_target }} PRIVATE
   REFLET_APP_ID="{{ app_id }}"
   REFLET_APP_VERSION="{{ app_version }}"

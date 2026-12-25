@@ -34,6 +34,29 @@ android {
     }
   }
 
+  // >>> reflet:managed:signing >>>
+  signingConfigs {
+    create("release") {
+      val ksPath = System.getenv("REFLET_ANDROID_KEYSTORE") ?: "{{ android_sign_store_file }}"
+      if (ksPath.isNotEmpty()) {
+        storeFile = file(ksPath)
+        storePassword = System.getenv("REFLET_ANDROID_KEYSTORE_PASSWORD") ?: "{{ android_sign_store_password }}"
+        keyAlias = System.getenv("REFLET_ANDROID_KEY_ALIAS") ?: "{{ android_sign_key_alias }}"
+        keyPassword = System.getenv("REFLET_ANDROID_KEY_PASSWORD") ?: "{{ android_sign_key_password }}"
+      }
+    }
+  }
+
+  buildTypes {
+    getByName("release") {
+      val releaseSign = signingConfigs.getByName("release")
+      if (releaseSign.storeFile != null) {
+        signingConfig = releaseSign
+      }
+    }
+  }
+  // <<< reflet:managed:signing <<<
+
   externalNativeBuild {
     cmake {
       path = file("../../CMakeLists.txt")

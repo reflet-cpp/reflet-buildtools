@@ -18,7 +18,14 @@ namespace reflet::cli {
     int port{8080};
     bool strip{false};
     bool pack{false};
+    bool bundle{false};
   };
+
+  /// @brief Auto-generates app icons if `[assets.icon].source` is set and `.reflet/icon-cache.json` is stale.
+  [[nodiscard]] bool ensureIconsUpToDate(const CliContext& ctx,
+                                         const std::filesystem::path& toml_path,
+                                         bool& regenerated_out,
+                                         std::string& err_out);
 
   [[nodiscard]] int runBuildCommand(const CliContext& ctx, const BuildOptions& opts);
   [[nodiscard]] int runRunCommand(const CliContext& ctx,

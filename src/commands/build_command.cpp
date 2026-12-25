@@ -1,5 +1,6 @@
 #include "commands/build_command.h"
 
+#include "base/hex.h"
 #include "commands/assets_command.h"
 #include "commands/config_command.h"
 #include "commands/platform_scaffold.h"
@@ -11,13 +12,78 @@
 #include "platform/process.h"
 
 #include <algorithm>
-
 #include <cstdio>
 #include <filesystem>
+#include <fpak/hash.hpp>
+#include <nlohmann/json.hpp>
 #include <system_error>
 #include <vector>
 
 namespace reflet::cli {
+
+  bool ensureIconsUpToDate(const CliContext& ctx,
+                           const std::filesystem::path& toml_path,
+                           bool& regenerated_out,
+                           std::string& err_out) {
+    namespace fs = std::filesystem;
+    regenerated_out = false;
+    std::error_code ec;
+    if (!fs::is_regular_file(toml_path, ec) || ec) {
+      return true;
+    }
+    toml::table doc;
+    if (!loadTomlFile(toml_path, doc, err_out)) {
+      return false;
+    }
+    const std::string src_rel = doc.at_path("assets.icon.source").value_or(std::string(""));
+    if (src_rel.empty()) {
+      return true;
+    }
+    const fs::path proj_dir = toml_path.parent_path().empty() ? fs::path(".") : toml_path.parent_path();
+    const fs::path src_path = fs::path(src_rel).is_absolute() ? fs::path(src_rel) : (proj_dir / src_rel);
+    const auto src_bytes = readAllBytes(src_path);
+    if (!src_bytes) {
+      err_out = "Configured [assets.icon].source not found: " + pathToUtf8(src_path);
+      return false;
+    }
+    const std::string mono_rel = doc.at_path("assets.icon.monochrome").value_or(std::string(""));
+    const std::string bg = doc.at_path("assets.icon.background").value_or(std::string("#1E293B"));
+
+    std::vector<uint8_t> hash_input = *src_bytes;
+    hash_input.insert(hash_input.end(), bg.begin(), bg.end());
+    if (!mono_rel.empty()) {
+      const fs::path mono_path = fs::path(mono_rel).is_absolute() ? fs::path(mono_rel) : (proj_dir / mono_rel);
+      if (const auto mb = readAllBytes(mono_path)) {
+        hash_input.insert(hash_input.end(), mb->begin(), mb->end());
+      }
+    }
+    const auto digest = fpak::Sha256::hash(hash_input);
+    const std::string digest_hex = toHex(digest);
+
+    const fs::path cache_file = proj_dir / ".reflet" / "icon-cache.json";
+    if (const auto cached = readAllText(cache_file)) {
+      const auto j = nlohmann::json::parse(*cached, nullptr, false);
+      if (j.is_object() && j.value("digest", "") == digest_hex) {
+        return true;
+      }
+    }
+
+    AssetsIconsOptions iopts;
+    iopts.project_dir = pathToUtf8(proj_dir);
+    iopts.config_file = pathToUtf8(toml_path);
+    iopts.source = pathToUtf8(src_path);
+    iopts.monochrome = mono_rel;
+    iopts.background = bg;
+    if (runAssetsIconsCommand(ctx, iopts) != 0) {
+      err_out = "Auto icon generation failed.";
+      return false;
+    }
+    fs::create_directories(cache_file.parent_path(), ec);
+    const nlohmann::json out_j = {{"digest", digest_hex}, {"source", src_rel}, {"background", bg}};
+    (void)writeAllText(cache_file, out_j.dump(2) + "\n");
+    regenerated_out = true;
+    return true;
+  }
 
   int runBuildCommand(const CliContext& ctx, const BuildOptions& opts) {
     namespace fs = std::filesystem;
@@ -28,6 +94,12 @@ namespace reflet::cli {
 
     std::error_code ec;
     if (fs::is_regular_file(toml_path, ec) && !ec) {
+      std::string icon_err;
+      bool icons_regen = false;
+      if (!ensureIconsUpToDate(ctx, toml_path, icons_regen, icon_err)) {
+        std::fprintf(stderr, "ERROR: %s\n", icon_err.c_str());
+        return 1;
+      }
       const fs::path out_cfg = toml_path.parent_path() / "reflet.config.cmake";
       std::string err;
       if (!syncConfigFile(toml_path, out_cfg, err)) {
@@ -130,7 +202,9 @@ namespace reflet::cli {
 
       const fs::path gradlew = android_dir / (hostOsName() == "windows" ? "gradlew.bat" : "gradlew");
       popts.cwd = android_dir;
-      const std::string task = (toLowerAscii(opts.preset) == "debug") ? "assembleDebug" : "assembleRelease";
+      const bool is_debug = (toLowerAscii(opts.preset) == "debug");
+      const std::string task =
+          opts.bundle ? (is_debug ? "bundleDebug" : "bundleRelease") : (is_debug ? "assembleDebug" : "assembleRelease");
       std::vector<std::string> cmd;
 
       ec.clear();

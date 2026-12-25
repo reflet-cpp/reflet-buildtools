@@ -4,11 +4,13 @@
 #include "commands/build_command.h"
 #include "commands/config_command.h"
 #include "commands/create_command.h"
+#include "commands/dev_command.h"
 #include "commands/diff_command.h"
 #include "commands/doctor_command.h"
 #include "commands/font_command.h"
 #include "commands/kit_command.h"
 #include "commands/pack_command.h"
+#include "commands/package_command.h"
 #include "commands/patch_command.h"
 #include "commands/platform_command.h"
 #include "commands/release_command.h"
@@ -128,6 +130,11 @@ int main(int argc, char** argv) {
   reflet::cli::ProjectSetOptions project_set_opts;
   reflet::cli::BuildOptions build_opts;
   reflet::cli::BuildOptions run_opts;
+  reflet::cli::LogsOptions logs_opts;
+  reflet::cli::TestOptions test_opts;
+  reflet::cli::PackageOptions pkg_opts;
+  bool devices_json = false;
+  bool clean_all = false;
 
   // reflet doctor
   {
@@ -616,7 +623,56 @@ int main(int argc, char** argv) {
     cmd->add_option("--config", build_opts.config_file, "Path to reflet.toml");
     cmd->add_flag("--strip", build_opts.strip, "Run `reflet assets strip` before building");
     cmd->add_flag("--pack", build_opts.pack, "Run `reflet assets pack` before building");
+    cmd->add_flag("--bundle", build_opts.bundle, "Build Android App Bundle (.aab) instead of APK");
     cmd->callback([&]() { exit_code = reflet::cli::runBuildCommand(ctx, build_opts); });
+  }
+
+  // reflet devices
+  {
+    auto* cmd = app.add_subcommand("devices", "List connected desktop, web, and Android adb targets");
+    cmd->add_flag("--json", devices_json, "Emit machine-readable JSON");
+    cmd->callback([&]() { exit_code = reflet::cli::runDevicesCommand(ctx, devices_json); });
+  }
+
+  // reflet logs
+  {
+    auto* cmd = app.add_subcommand("logs", "Stream Android logcat filtered by app tag");
+    cmd->add_option("--device", logs_opts.device, "Android adb device serial");
+    cmd->add_option("--tag", logs_opts.tag, "Explicit Logcat tag filter");
+    cmd->add_option("--config", logs_opts.config_file, "Path to reflet.toml");
+    cmd->add_flag("--clear", logs_opts.clear, "Clear logcat buffer before streaming");
+    cmd->callback([&]() { exit_code = reflet::cli::runLogsCommand(ctx, logs_opts); });
+  }
+
+  // reflet clean
+  {
+    auto* cmd = app.add_subcommand("clean", "Remove build, staging, and intermediate output directories");
+    cmd->add_flag("--all", clean_all, "Also clear .reflet/icon-cache.json");
+    cmd->callback([&]() { exit_code = reflet::cli::runCleanCommand(clean_all); });
+  }
+
+  // reflet test
+  {
+    auto* cmd = app.add_subcommand("test", "Run project CTest suite");
+    cmd->add_option("--preset", test_opts.preset, "Build preset directory under build/");
+    cmd->add_option("--filter", test_opts.filter, "CTest regex filter (-R)");
+    cmd->callback([&]() { exit_code = reflet::cli::runTestCommand(ctx, test_opts); });
+  }
+
+  // reflet package
+  {
+    auto* cmd =
+        app.add_subcommand("package", "Package distributable app bundles (aab, apk, AppImage, deb, nsis, dmg, web)");
+    cmd->add_option("--platform", pkg_opts.platform, "Target platform: host | linux | windows | macos | android | web")
+        ->check(CLI::IsMember({"host", "linux", "windows", "macos", "android", "web"}));
+    cmd->add_option("--format", pkg_opts.format,
+                    "Output format: auto | aab | apk | appimage | deb | tar | nsis | zip | dmg | web");
+    cmd->add_option("--preset", pkg_opts.preset, "Build preset (default: release)");
+    cmd->add_option("--out", pkg_opts.out_dir, "Output directory (default: dist)");
+    cmd->add_option("--config", pkg_opts.config_file, "Path to reflet.toml");
+    cmd->add_option("--sign-identity", pkg_opts.sign_identity, "macOS codesign identity");
+    cmd->add_flag("--skip-build", pkg_opts.skip_build, "Package existing build outputs without rebuilding");
+    cmd->callback([&]() { exit_code = reflet::cli::runPackageCommand(ctx, pkg_opts); });
   }
 
   // reflet run

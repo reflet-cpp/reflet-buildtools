@@ -281,6 +281,10 @@ namespace reflet::cli {
           {"enable_predictive_back", opts.android_predictive_back},
           {"android_orientation", opts.android_orientation},
           {"android_permissions", opts.android_permissions},
+          {"android_sign_store_file", opts.android_sign_store_file},
+          {"android_sign_store_password", opts.android_sign_store_password},
+          {"android_sign_key_alias", opts.android_sign_key_alias},
+          {"android_sign_key_password", opts.android_sign_key_password},
           {"compile_sdk", compile_sdk},
           {"target_sdk", target_sdk},
           {"min_sdk", min_sdk},
@@ -562,6 +566,10 @@ namespace reflet::cli {
     }
     sopts.android_orientation = doc.at_path("android.orientation").value_or(std::string(""));
     sopts.android_predictive_back = doc.at_path("android.enable_predictive_back").value_or(true);
+    sopts.android_sign_store_file = doc.at_path("android.signing.store_file").value_or(std::string(""));
+    sopts.android_sign_store_password = doc.at_path("android.signing.store_password").value_or(std::string(""));
+    sopts.android_sign_key_alias = doc.at_path("android.signing.key_alias").value_or(std::string(""));
+    sopts.android_sign_key_password = doc.at_path("android.signing.key_password").value_or(std::string(""));
 
     sopts.win_company = doc.at_path("windows.company").value_or(std::string(""));
     sopts.win_copyright = doc.at_path("windows.copyright").value_or(std::string(""));
