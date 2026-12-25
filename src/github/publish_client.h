@@ -41,8 +41,12 @@ namespace reflet::cli {
     std::string compression{"none"};  // none | zstd | lzma | auto
     std::string ed25519_pub{};
     std::string ed25519_sig{};
+    std::string ed25519_key{};     // optional seed for signing static manifest.json.sig
     std::string github_release{};  // owner/repo
     std::string tag{};
+    std::string static_out{};             // static CDN directory
+    std::string min_supported_version{};  // optional kill-switch semver
+    std::string force_update_url{};       // optional forced update URL
   };
 
   struct PatchRolloutOptions {
@@ -56,6 +60,13 @@ namespace reflet::cli {
     std::string server{};
     std::string token{};
     std::string patch_id{};
+    bool static_rollback{false};
+    std::string static_out{};
+    std::string version{};
+    std::string platform{};
+    std::string arch{};
+    uint32_t patch_number{0u};
+    std::string ed25519_key{};
   };
 
   [[nodiscard]] int runReleasePublishCommand(const CliContext& ctx, const ReleasePublishOptions& opts);

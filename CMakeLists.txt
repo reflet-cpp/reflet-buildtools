@@ -118,6 +118,7 @@ add_library(reflet_cli_base STATIC
   src/commands/build_command.cpp
   src/commands/config_command.cpp
   src/commands/create_command.cpp
+  src/commands/diff_command.cpp
   src/commands/doctor_command.cpp
   src/commands/font_command.cpp
   src/commands/kit_command.cpp

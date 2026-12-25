@@ -4,6 +4,7 @@
 #include "commands/build_command.h"
 #include "commands/config_command.h"
 #include "commands/create_command.h"
+#include "commands/diff_command.h"
 #include "commands/doctor_command.h"
 #include "commands/font_command.h"
 #include "commands/kit_command.h"
@@ -111,6 +112,8 @@ int main(int argc, char** argv) {
   std::string patch_keygen_out{"."};
 
   reflet::cli::PatchVerifyOptions patch_verify_opts;
+  reflet::cli::DiffOptions diff_opts;
+  reflet::cli::ApplyOptions apply_opts;
   reflet::cli::BuildOptions build_opts;
   reflet::cli::BuildOptions run_opts;
 
@@ -459,8 +462,14 @@ int main(int argc, char** argv) {
         ->check(CLI::IsMember({"none", "zstd", "lzma", "auto"}));
     pub->add_option("--ed25519-pub", patch_pub_opts.ed25519_pub, "Optional Ed25519 public key (file or 64-char hex)");
     pub->add_option("--ed25519-sig", patch_pub_opts.ed25519_sig, "Optional Ed25519 signature (file or hex)");
+    pub->add_option("--ed25519-key", patch_pub_opts.ed25519_key,
+                    "Optional Ed25519 seed to sign static manifest.json.sig");
     pub->add_option("--github-release", patch_pub_opts.github_release, "Upload asset to GitHub Release owner/repo");
     pub->add_option("--tag", patch_pub_opts.tag, "Optional GitHub Release tag (default: v<version>)");
+    pub->add_option("--static-out", patch_pub_opts.static_out, "Write/merge static CDN manifest.json and patch tree");
+    pub->add_option("--min-supported-version", patch_pub_opts.min_supported_version,
+                    "Minimum supported release semver (version policy kill-switch)");
+    pub->add_option("--force-update-url", patch_pub_opts.force_update_url, "Forced update download URL");
     pub->callback([&]() { exit_code = reflet::cli::runPatchPublishCommand(ctx, patch_pub_opts); });
 
     auto* rollout = patch->add_subcommand("rollout", "Update rollout percentage of a published patch");
@@ -472,11 +481,48 @@ int main(int argc, char** argv) {
         ->check(CLI::Range(0u, 100u));
     rollout->callback([&]() { exit_code = reflet::cli::runPatchRolloutCommand(ctx, patch_rollout_opts); });
 
-    auto* rollback = patch->add_subcommand("rollback", "Roll back a published patch on reflet-ota-server");
-    rollback->add_option("--server", patch_rollback_opts.server, "OTA server base URL")->required();
+    auto* rollback = patch->add_subcommand("rollback", "Roll back a published patch (server or static CDN manifest)");
+    rollback->add_option("--server", patch_rollback_opts.server, "OTA server base URL");
     rollback->add_option("--token", patch_rollback_opts.token, "Bearer admin token (fallback: $REFLET_OTA_TOKEN)");
-    rollback->add_option("--id", patch_rollback_opts.patch_id, "Patch ID")->required();
+    rollback->add_option("--id", patch_rollback_opts.patch_id, "Patch ID (server mode)");
+    rollback->add_flag("--static-rollback", patch_rollback_opts.static_rollback,
+                       "Roll back a patch inside a static CDN manifest.json");
+    rollback->add_option("--static-out", patch_rollback_opts.static_out, "Static CDN directory");
+    rollback->add_option("--version", patch_rollback_opts.version, "Target host semver (static mode)");
+    rollback->add_option("--platform", patch_rollback_opts.platform, "Target platform (static mode)");
+    rollback->add_option("--arch", patch_rollback_opts.arch, "Target arch (static mode)");
+    rollback->add_option("--patch-number", patch_rollback_opts.patch_number, "Patch number to recall (static mode)");
+    rollback->add_option("--ed25519-key", patch_rollback_opts.ed25519_key,
+                         "Optional Ed25519 seed to re-sign manifest.json.sig");
     rollback->callback([&]() { exit_code = reflet::cli::runPatchRollbackCommand(ctx, patch_rollback_opts); });
+  }
+
+  // reflet diff
+  {
+    auto* cmd = app.add_subcommand("diff", "Create a signed delta .fpatch between two files or directories");
+    cmd->add_option("--base", diff_opts.base_path, "Base file or directory")->required();
+    cmd->add_option("--new", diff_opts.new_path, "New file or directory")->required();
+    cmd->add_option("--out", diff_opts.out_path, "Output .fpatch file")->required();
+    cmd->add_option("--version", diff_opts.version, "Target version label");
+    cmd->add_option("--base-version", diff_opts.base_version, "Base version label");
+    cmd->add_option("--compression", diff_opts.compression, "Entry compression: auto | zstd | lzma | none")
+        ->check(CLI::IsMember({"auto", "zstd", "lzma", "none"}));
+    cmd->add_flag("--no-delta", diff_opts.no_delta, "Disable binary delta encoding");
+    cmd->add_option("--ed25519-key", diff_opts.ed25519_key, "Optional Ed25519 seed (file or 64-char hex)");
+    cmd->add_option("--key", diff_opts.hmac_key, "Optional HMAC-SHA256 signing key");
+    cmd->callback([&]() { exit_code = reflet::cli::runDiffCommand(diff_opts); });
+  }
+
+  // reflet apply
+  {
+    auto* cmd = app.add_subcommand("apply", "Verify and atomically apply a .fpatch to a file or directory");
+    cmd->add_option("--patch", apply_opts.patch_path, "Input .fpatch file")->required();
+    cmd->add_option("--target", apply_opts.target_path, "Target file or directory")->required();
+    cmd->add_option("--ed25519-pub", apply_opts.ed25519_pub, "Optional Ed25519 public key (file or 64-char hex)");
+    cmd->add_option("--key", apply_opts.hmac_key, "Optional HMAC-SHA256 key");
+    cmd->add_option("--backup-dir", apply_opts.backup_dir, "Keep backup copies of replaced/deleted files here");
+    cmd->add_flag("--dry-run", apply_opts.dry_run, "Verify and print plan without modifying target");
+    cmd->callback([&]() { exit_code = reflet::cli::runApplyCommand(apply_opts); });
   }
 
   // reflet build

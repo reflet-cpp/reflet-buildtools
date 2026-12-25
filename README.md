@@ -17,6 +17,8 @@ reflet assets <fetch|strip|pack|clean>
 reflet kit <list|update|add|remove|status|check|generate|plan|verify-map|history>
 reflet release <create|publish>
 reflet patch <keygen|create|inspect|verify|publish|rollout|rollback>
+reflet diff --base v1 --new v2 --out update.fpatch --ed25519-key ota_ed25519.key
+reflet apply --patch update.fpatch --target app --ed25519-pub ota_ed25519.pub
 reflet build [--preset release] [--strip] [--pack]
 reflet run [--preset release] [-- <app-args>]
 ```
