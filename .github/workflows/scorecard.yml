@@ -12,6 +12,7 @@ permissions: read-all
 jobs:
   analysis:
     name: Scorecard analysis
+    if: ${{ github.event.repository.private == false || secrets.SCORECARD_TOKEN != '' }}
     runs-on: ubuntu-latest
     permissions:
       security-events: write
@@ -28,6 +29,7 @@ jobs:
         with:
           results_file: results.sarif
           results_format: sarif
+          repo_token: ${{ secrets.SCORECARD_TOKEN || github.token }}
           publish_results: ${{ github.event.repository.private == false }}
 
       - name: Upload to code-scanning
