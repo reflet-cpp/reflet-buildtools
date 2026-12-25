@@ -1,0 +1,179 @@
+cmake_minimum_required(VERSION 3.25)
+project(reflet-cli VERSION 1.0.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+include(FetchContent)
+
+option(REFLET_CLI_BUILD_TESTS "Build standalone CTest suite for reflet-cli" ON)
+option(REFLET_OFFLINE "Disable FetchContent network downloads" OFF)
+set(REFLET_GIT_ORG "reflet-cpp" CACHE STRING "GitHub organization for Reflet repositories")
+
+set(REFLET_FPAK_DIR "" CACHE PATH "Explicit path to standalone fpak repository")
+set(REFLET_FMTS_DIR "" CACHE PATH "Explicit path to standalone fmts repository")
+set(REFLET_OTA_DIR "" CACHE PATH "Explicit path to standalone reflet-ota repository")
+
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+
+# 4-tier zero-conflict dependency cascade:
+#   explicit override -> in-tree submodule (third_party/<name>) -> sibling (../<name>)
+#   -> find_package(<pkg> CONFIG QUIET) -> FetchContent (when NOT REFLET_OFFLINE)
+function(_reflet_cli_resolve_dep dep_name target_alias explicit_var pkg_name repo_name)
+  if(TARGET ${target_alias})
+    return()
+  endif()
+
+  set(_explicit "${${explicit_var}}")
+  if(NOT "${_explicit}" STREQUAL "")
+    if(EXISTS "${_explicit}/CMakeLists.txt")
+      add_subdirectory("${_explicit}" "${CMAKE_BINARY_DIR}/_deps/${dep_name}" EXCLUDE_FROM_ALL)
+      return()
+    endif()
+    message(FATAL_ERROR "${explicit_var} was explicitly set to '${_explicit}', which has no CMakeLists.txt.")
+  endif()
+
+  set(_submodule "${CMAKE_CURRENT_SOURCE_DIR}/third_party/${repo_name}")
+  if(EXISTS "${_submodule}/CMakeLists.txt")
+    add_subdirectory("${_submodule}" "${CMAKE_BINARY_DIR}/_deps/${dep_name}" EXCLUDE_FROM_ALL)
+    return()
+  endif()
+
+  set(_sibling "${CMAKE_CURRENT_SOURCE_DIR}/../${repo_name}")
+  if(EXISTS "${_sibling}/CMakeLists.txt")
+    add_subdirectory("${_sibling}" "${CMAKE_BINARY_DIR}/_deps/${dep_name}" EXCLUDE_FROM_ALL)
+    return()
+  endif()
+
+  find_package(${pkg_name} CONFIG QUIET)
+  if(TARGET ${target_alias})
+    return()
+  endif()
+
+  if(REFLET_OFFLINE)
+    message(FATAL_ERROR "Dependency '${dep_name}' not found locally and REFLET_OFFLINE=ON.")
+  endif()
+
+  FetchContent_Declare(
+    ${dep_name}
+    GIT_REPOSITORY "https://github.com/${REFLET_GIT_ORG}/${repo_name}.git"
+    GIT_TAG main
+    GIT_SHALLOW TRUE
+  )
+  FetchContent_MakeAvailable(${dep_name})
+endfunction()
+
+_reflet_cli_resolve_dep(fpak fpak::fpak REFLET_FPAK_DIR fpak fpak)
+_reflet_cli_resolve_dep(fmts fmts::fmts REFLET_FMTS_DIR fmts fmts)
+
+# Resolve pure single-source-of-truth `reflet_kits/ota/ota_wire.h` without requiring Reflet::Base.
+set(_reflet_ota_include_dir "")
+if(NOT "${REFLET_OTA_DIR}" STREQUAL "")
+  if(EXISTS "${REFLET_OTA_DIR}/reflet_kits/ota/ota_wire.h")
+    set(_reflet_ota_include_dir "${REFLET_OTA_DIR}")
+  else()
+    message(FATAL_ERROR "REFLET_OTA_DIR was explicitly set to '${REFLET_OTA_DIR}', missing reflet_kits/ota/ota_wire.h.")
+  endif()
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/reflet-ota/reflet_kits/ota/ota_wire.h")
+  set(_reflet_ota_include_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/reflet-ota")
+elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../reflet-ota/reflet_kits/ota/ota_wire.h")
+  set(_reflet_ota_include_dir "${CMAKE_CURRENT_SOURCE_DIR}/../reflet-ota")
+else()
+  find_package(RefletKitOta CONFIG QUIET)
+  if(TARGET Reflet::Kit::OtaWire)
+    set(_reflet_ota_include_dir "")
+  elseif(NOT REFLET_OFFLINE)
+    FetchContent_Declare(
+      reflet_ota_wire
+      GIT_REPOSITORY "https://github.com/${REFLET_GIT_ORG}/reflet-ota.git"
+      GIT_TAG main
+      GIT_SHALLOW TRUE
+    )
+    FetchContent_Populate(reflet_ota_wire)
+    set(_reflet_ota_include_dir "${reflet_ota_wire_SOURCE_DIR}")
+  else()
+    message(FATAL_ERROR "Dependency 'reflet-ota' (ota_wire.h) not found locally and REFLET_OFFLINE=ON.")
+  endif()
+endif()
+
+# Reusable static library containing all CLI base/ota/platform/github/assets/commands logic
+add_library(reflet_cli_base STATIC
+  src/base/cli_context.cpp
+  src/base/hex.cpp
+  src/ota/patch_format.cpp
+  src/platform/paths.cpp
+  src/platform/process.cpp
+  src/platform/terminal.cpp
+  src/github/auth.cpp
+  src/github/registry.cpp
+  src/github/upstream.cpp
+  src/assets/fmts_baker.cpp
+  src/assets/icon_scanner.cpp
+  src/assets/subsetter.cpp
+  src/commands/assets_command.cpp
+  src/commands/build_command.cpp
+  src/commands/config_command.cpp
+  src/commands/create_command.cpp
+  src/commands/doctor_command.cpp
+  src/commands/font_command.cpp
+  src/commands/kit_command.cpp
+  src/commands/pack_command.cpp
+  src/commands/patch_command.cpp
+  src/commands/release_command.cpp
+  src/commands/setup_command.cpp
+)
+
+target_link_libraries(reflet_cli_base
+  PUBLIC
+    fpak::fpak
+    fmts::fmts
+)
+
+if(TARGET Reflet::Kit::OtaWire)
+  target_link_libraries(reflet_cli_base PUBLIC Reflet::Kit::OtaWire)
+endif()
+
+if(NOT "${_reflet_ota_include_dir}" STREQUAL "")
+  target_include_directories(reflet_cli_base PUBLIC "${_reflet_ota_include_dir}")
+endif()
+
+if(WIN32)
+  target_link_libraries(reflet_cli_base PUBLIC bcrypt)
+endif()
+
+target_include_directories(reflet_cli_base
+  PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+
+# Treat vendored third-party headers as SYSTEM to keep project warnings strict & clean.
+target_include_directories(reflet_cli_base SYSTEM
+  PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/nlohmann_json/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/tomlplusplus/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cli11/include"
+)
+
+if(MSVC)
+  target_compile_options(reflet_cli_base PUBLIC /W4 /EHsc /utf-8)
+  target_compile_definitions(reflet_cli_base PUBLIC _CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
+else()
+  target_compile_options(reflet_cli_base PUBLIC -Wall -Wextra -Wpedantic)
+endif()
+
+# Standalone `reflet` CLI executable
+add_executable(reflet src/main.cpp)
+target_link_libraries(reflet PRIVATE reflet_cli_base)
+
+if(MSVC)
+  target_compile_options(reflet PRIVATE /W4 /EHsc /utf-8)
+else()
+  target_compile_options(reflet PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+if(REFLET_CLI_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()

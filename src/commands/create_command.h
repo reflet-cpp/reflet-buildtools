@@ -1,0 +1,30 @@
+#pragma once
+
+/// @file create_command.h
+/// @brief `reflet create <name>` — scaffolds a new Reflet application project.
+
+#include "base/cli_context.h"
+
+#include <string>
+#include <vector>
+
+namespace reflet::cli {
+
+  struct CreateOptions {
+    std::string name;
+    std::string parent_dir{"."};
+    std::string tmpl{"app"};
+    std::string preset{};
+    std::vector<std::string> kits{};
+    bool kits_specified{false};
+    std::string kit_source{"local"};
+    std::string assets_mode{"fpak"};
+    bool strip_fonts{false};
+    bool traceql{false};
+    bool ota{false};
+    std::string reflet_path{};
+  };
+
+  [[nodiscard]] int runCreateCommand(const CliContext& ctx, const CreateOptions& opts);
+
+}  // namespace reflet::cli

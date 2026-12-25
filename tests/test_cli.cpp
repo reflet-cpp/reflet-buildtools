@@ -1,0 +1,396 @@
+#include "assets/fmts_baker.h"
+#include "assets/icon_scanner.h"
+#include "base/cli_context.h"
+#include "base/hex.h"
+#include "commands/config_command.h"
+#include "commands/create_command.h"
+#include "commands/pack_command.h"
+#include "commands/patch_command.h"
+#include "commands/release_command.h"
+#include "github/registry.h"
+#include "github/upstream.h"
+#include "ota/patch_format.h"
+#include "platform/paths.h"
+#include "platform/process.h"
+
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fmts/fmts.hpp>
+#include <fpak/builder.hpp>
+#include <fpak/fpak.hpp>
+#include <fpak/hash.hpp>
+#include <nlohmann/json.hpp>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace {
+
+  namespace fs = std::filesystem;
+  namespace cli = reflet::cli;
+  using json = nlohmann::json;
+
+  int g_failures = 0;
+
+  void check(bool cond, const char* expr, int line) {
+    if (!cond) {
+      std::fprintf(stderr, "[FAIL] line %d: %s\n", line, expr);
+      ++g_failures;
+    }
+  }
+
+#define EXPECT_TRUE(x) check(static_cast<bool>(x), #x, __LINE__)
+
+  std::span<const uint8_t> asBytes(std::string_view sv) {
+    return {reinterpret_cast<const uint8_t*>(sv.data()), sv.size()};
+  }
+
+  fs::path makeTempDir(const char* label) {
+    const fs::path p = fs::temp_directory_path() / (std::string("reflet_cli_test_") + label);
+    std::error_code ec;
+    fs::remove_all(p, ec);
+    fs::create_directories(p, ec);
+    return p;
+  }
+
+  void testEd25519KeygenSignVerify() {
+    const fs::path tmp = makeTempDir("ed25519");
+    const fs::path keys = tmp / "keys";
+    EXPECT_TRUE(cli::runPatchKeygenCommand(cli::pathToUtf8(keys)) == 0);
+    EXPECT_TRUE(fs::is_regular_file(keys / "ota_ed25519.key"));
+    EXPECT_TRUE(fs::is_regular_file(keys / "ota_ed25519.pub"));
+
+    std::string kerr;
+    const auto seed = cli::loadKey32(cli::pathToUtf8(keys / "ota_ed25519.key"), kerr);
+    const auto pub = cli::loadKey32(cli::pathToUtf8(keys / "ota_ed25519.pub"), kerr);
+    EXPECT_TRUE(seed.has_value() && pub.has_value());
+    EXPECT_TRUE(fpak::ed25519::derivePublicKey(*seed) == *pub);
+
+    fpak::Builder base_b;
+    base_b.add("app/a.txt", asBytes("v1"), static_cast<uint8_t>(cli::RefletEntryKind::Asset));
+    const fs::path base_path = tmp / "base.fpak";
+    EXPECT_TRUE(cli::writeAllBytes(base_path, base_b.buildEd25519(*seed)));
+
+    fpak::Builder new_b;
+    new_b.add("app/a.txt", asBytes("v2"), static_cast<uint8_t>(cli::RefletEntryKind::Asset));
+    const fs::path new_path = tmp / "new.fpak";
+    EXPECT_TRUE(cli::writeAllBytes(new_path, new_b.buildEd25519(*seed)));
+
+    const fs::path patch_path = tmp / "ed_patch.rpatch";
+    cli::PatchCreateOptions pc;
+    pc.base_path = cli::pathToUtf8(base_path);
+    pc.new_path = cli::pathToUtf8(new_path);
+    pc.out_path = cli::pathToUtf8(patch_path);
+    pc.patch_number = 1;
+    pc.platform = "linux";
+    pc.ed25519_key = cli::pathToUtf8(keys / "ota_ed25519.key");
+    EXPECT_TRUE(cli::runPatchCreateCommand(pc) == 0);
+
+    cli::PatchVerifyOptions pv;
+    pv.file_path = cli::pathToUtf8(patch_path);
+    pv.base_path = cli::pathToUtf8(base_path);
+    pv.ed25519_pub = cli::pathToUtf8(keys / "ota_ed25519.pub");
+    pv.platform = "linux";
+    EXPECT_TRUE(cli::runPatchVerifyCommand(pv) == 0);
+
+    // Wrong pubkey must fail
+    auto wrong_pub = *pub;
+    wrong_pub[0] ^= 0xFFu;
+    pv.ed25519_pub = cli::toHex(wrong_pub);
+    EXPECT_TRUE(cli::runPatchVerifyCommand(pv) != 0);
+
+    // Tampered payload byte must fail even with right pubkey
+    auto raw = cli::readAllBytes(patch_path);
+    EXPECT_TRUE(raw.has_value() && raw->size() > 100u);
+    if (raw.has_value() && raw->size() > 100u) {
+      (*raw)[80] ^= 0x01u;
+      const fs::path bad_path = tmp / "tampered.rpatch";
+      EXPECT_TRUE(cli::writeAllBytes(bad_path, *raw));
+      pv.file_path = cli::pathToUtf8(bad_path);
+      pv.ed25519_pub = cli::pathToUtf8(keys / "ota_ed25519.pub");
+      EXPECT_TRUE(cli::runPatchVerifyCommand(pv) != 0);
+    }
+
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+  }
+
+  void testSharedFpakAndOtaRoundTrip() {
+    static_assert(sizeof(fpak::Header) == 64);
+    static_assert(sizeof(fpak::Entry) == 24);
+    static_assert(sizeof(cli::RefletPatchMeta) == 64);
+    static_assert(sizeof(cli::OtaContractDescriptor) == 96);
+
+    // FIPS 180-4 SHA-256 & RFC 4231 HMAC-SHA256 via shared `fpak::Sha256`
+    EXPECT_TRUE(cli::toHex(fpak::Sha256::hash(asBytes(""))) ==
+                "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    EXPECT_TRUE(cli::toHex(fpak::Sha256::hash(asBytes("abc"))) ==
+                "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    EXPECT_TRUE(cli::toHex(fpak::Sha256::hmac(asBytes("Jefe"), asBytes("what do ya want for nothing?"))) ==
+                "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843");
+    EXPECT_TRUE(fpak::crc32(asBytes("123456789")) == 0xCBF43926u);
+    EXPECT_TRUE(cli::kPatchMetaEntryId == fpak::fnv1a64("__reflet_patch_meta"));
+    EXPECT_TRUE(cli::kOtaContractEntryId == fpak::fnv1a64("__reflet_ota_contract"));
+
+    const fs::path tmp = makeTempDir("fpak");
+    const std::string key = "super-secret-hmac";
+
+    fpak::Builder base_b;
+    base_b.add("app/theme.json", asBytes("{\"v\":1}"), static_cast<uint8_t>(cli::RefletEntryKind::Asset));
+    base_b.add("app/old.txt", asBytes("remove me"), static_cast<uint8_t>(cli::RefletEntryKind::Asset));
+    const auto base_bytes = base_b.build(fpak::flags::kHasHmacSha256, asBytes(key));
+    const fs::path base_path = tmp / "base.fpak";
+    EXPECT_TRUE(cli::writeAllBytes(base_path, base_bytes));
+
+    fpak::Builder new_b;
+    new_b.add("app/theme.json", asBytes("{\"v\":2}"), static_cast<uint8_t>(cli::RefletEntryKind::Asset));
+    new_b.add("app/new.bin", asBytes("SPV1"), static_cast<uint8_t>(cli::RefletEntryKind::Shader));
+    const auto new_bytes = new_b.build(fpak::flags::kHasHmacSha256, asBytes(key));
+    const fs::path new_path = tmp / "new.fpak";
+    EXPECT_TRUE(cli::writeAllBytes(new_path, new_bytes));
+
+    EXPECT_TRUE(!fpak::View::mount(base_bytes, asBytes("wrong-key")).has_value());
+    EXPECT_TRUE(fpak::View::mount(base_bytes, asBytes(key)).has_value());
+
+    const fs::path design_path = tmp / "design.bin";
+    const fs::path ui_path = tmp / "ui.bin";
+    EXPECT_TRUE(cli::writeAllText(design_path, "OTDG"));
+    EXPECT_TRUE(cli::writeAllText(ui_path, "OTUI"));
+
+    const fs::path patch_path = tmp / "patch1.rpatch";
+    cli::PatchCreateOptions pc;
+    pc.base_path = cli::pathToUtf8(base_path);
+    pc.new_path = cli::pathToUtf8(new_path);
+    pc.out_path = cli::pathToUtf8(patch_path);
+    pc.patch_number = 1;
+    pc.platform = "linux";
+    pc.hmac_key = key;
+    pc.design_path = cli::pathToUtf8(design_path);
+    pc.ui_path = cli::pathToUtf8(ui_path);
+    pc.contract_engine_abi = 2;
+    pc.contract_kit_abi = 3;
+    pc.contract_design_schema = "0x1234";
+    pc.contract_ui_schema = "0x5678";
+    pc.contract_min_host = "1.0.0";
+    pc.contract_max_host = "2.0.0";
+    EXPECT_TRUE(cli::runPatchCreateCommand(pc) == 0);
+
+    const auto patch_bytes = cli::readAllBytes(patch_path);
+    EXPECT_TRUE(patch_bytes.has_value());
+    const auto mounted = fpak::View::mount(*patch_bytes, asBytes(key));
+    EXPECT_TRUE(mounted.has_value());
+    const auto meta = cli::extractPatchMeta(*mounted);
+    EXPECT_TRUE(meta.has_value());
+    EXPECT_TRUE(meta->patch_number == 1u);
+    const auto contract = cli::extractOtaContract(*mounted);
+    EXPECT_TRUE(contract.has_value());
+    EXPECT_TRUE(contract->engine_abi == 2u && contract->kit_abi == 3u);
+    EXPECT_TRUE(cli::hasCapability(contract->capabilities_mask, cli::OtaCapabilities::DesignTokens));
+    EXPECT_TRUE(cli::hasCapability(contract->capabilities_mask, cli::OtaCapabilities::DeclarativeUi));
+
+    const auto tomb = mounted->findEntry(fpak::fnv1a64("app/old.txt"));
+    EXPECT_TRUE(tomb.has_value() && (tomb->flags & fpak::entry_flags::kTombstone) != 0u);
+
+    cli::PatchVerifyOptions pv;
+    pv.file_path = cli::pathToUtf8(patch_path);
+    pv.base_path = cli::pathToUtf8(base_path);
+    pv.hmac_key = key;
+    pv.platform = "linux";
+    pv.has_engine_abi = true;
+    pv.engine_abi = 2;
+    pv.has_kit_abi = true;
+    pv.kit_abi = 3;
+    pv.host_version = "1.5.0";
+    EXPECT_TRUE(cli::runPatchVerifyCommand(pv) == 0);
+
+    pv.engine_abi = 99;
+    EXPECT_TRUE(cli::runPatchVerifyCommand(pv) != 0);
+
+    for (const char* blocked : {"android", "wasm", "macos", "any"}) {
+      cli::PatchCreateOptions bad = pc;
+      bad.out_path = cli::pathToUtf8(tmp / "blocked.rpatch");
+      bad.platform = blocked;
+      bad.kind = "native";
+      EXPECT_TRUE(cli::runPatchCreateCommand(bad) != 0);
+    }
+
+    cli::ReleaseCreateOptions rc;
+    rc.version = "1.2.3";
+    rc.base_fpak = cli::pathToUtf8(base_path);
+    rc.out_dir = cli::pathToUtf8(tmp / "releases");
+    rc.design_schema = "0x1234";
+    rc.ui_schema = "0x5678";
+    EXPECT_TRUE(cli::runReleaseCreateCommand(rc) == 0);
+    const auto rel_json = cli::readAllText(tmp / "releases" / "1.2.3" / "release.json");
+    EXPECT_TRUE(rel_json.has_value());
+    EXPECT_TRUE(json::parse(*rel_json)["design_schema_hash"].get<uint64_t>() == 0x1234u);
+
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+  }
+
+  void testSharedFmtsBaker() {
+    const std::vector<uint8_t> rgba = {
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+    };
+    const std::string meta = R"({
+      "atlas": { "type": "mtsdf", "distanceRange": 4, "width": 2, "height": 2, "yOrigin": "bottom" },
+      "metrics": { "emSize": 1, "lineHeight": 1.25, "ascender": 0.9, "descender": -0.25, "capHeight": 0.7 },
+      "glyphs": [
+        {
+          "unicode": 65,
+          "advance": 0.6,
+          "planeBounds": { "left": 0.0, "bottom": 0.0, "right": 0.5, "top": 0.7 },
+          "atlasBounds": { "left": 0.0, "bottom": 0.0, "right": 2.0, "top": 2.0 }
+        }
+      ]
+    })";
+    std::vector<uint8_t> bytes;
+    cli::FmtsBuildStats stats{};
+    std::string err;
+    EXPECT_TRUE(cli::encodeFmtsFromMemory(rgba, meta, bytes, stats, err));
+    const auto view = fmts::View::parse(bytes);
+    EXPECT_TRUE(view.has_value());
+    EXPECT_TRUE(view->header().magic == fmts::kMagic && view->header().version == fmts::kVersion);
+    EXPECT_TRUE(view->glyphCount() == 1u);
+    const auto g = view->findGlyph(65);
+    EXPECT_TRUE(g.has_value() && g->code_point == 65u);
+    const auto px = view->rgba8Pixels();
+    EXPECT_TRUE(px.size() == 16u && px[0] == 9u && px[1] == 10u && px[2] == 11u && px[3] == 12u);
+
+    EXPECT_TRUE(cli::generatorOutputHasMissingGlyphs("Loaded geometry of 90 out of 95 glyphs"));
+    EXPECT_TRUE(!cli::generatorOutputHasMissingGlyphs("Loaded geometry of 95 out of 95 glyphs"));
+    EXPECT_TRUE(cli::generatorOutputHasMissingGlyphs("Warning: missing 3 codepoints"));
+    EXPECT_TRUE(!cli::generatorOutputHasMissingGlyphs("Missing 0 codepoints"));
+  }
+
+  void testRegistryAndSiblingKitResolution() {
+    cli::CliContext ctx;
+    cli::KitRegistry reg;
+    std::string err;
+    EXPECT_TRUE(cli::loadKitRegistry(ctx, reg, err));
+    EXPECT_TRUE(reg.schema_version == 1);
+    EXPECT_TRUE(reg.find("material") != nullptr);
+    EXPECT_TRUE(reg.find("cupertino") != nullptr);
+    EXPECT_TRUE(reg.find("ota") != nullptr);
+
+    const auto mat = cli::resolveKitSource(ctx, "material");
+    EXPECT_TRUE(mat.has_value());
+    EXPECT_TRUE(mat->is_external_sibling);
+    EXPECT_TRUE(fs::is_regular_file(mat->manifest_path));
+
+    // Verify native `upstreamGenerate --check` matches regenerated material header cleanly.
+    EXPECT_TRUE(cli::upstreamGenerate(ctx, "material", true) == 0);
+  }
+
+  void testTomlConfigAndCreate() {
+    const fs::path tmp = makeTempDir("create");
+    cli::CliContext ctx;
+    cli::CreateOptions opts;
+    opts.name = "MyDemo";
+    opts.parent_dir = cli::pathToUtf8(tmp);
+    opts.tmpl = "material";
+    opts.preset = "m3";
+    opts.kit_source = "github";
+    opts.strip_fonts = true;
+    opts.traceql = true;
+    opts.ota = true;
+    EXPECT_TRUE(cli::runCreateCommand(ctx, opts) == 0);
+
+    const fs::path proj = tmp / "MyDemo";
+    const auto cfg = cli::readAllText(proj / "reflet.config.cmake");
+    EXPECT_TRUE(cfg.has_value());
+    EXPECT_TRUE(cfg->find("STANDARD 26") != std::string::npos);
+    EXPECT_TRUE(cfg->find("TRACEQL ON") != std::string::npos);
+    EXPECT_TRUE(cfg->find("MATERIAL_PRESETS") == std::string::npos);
+    EXPECT_TRUE(cfg->find("MATERIAL_ICON_VECTOR_FALLBACK") == std::string::npos);
+
+    // Verify --kit-source submodule emits `if(NOT TARGET ...)` + `third_party/reflet` + `kits/...`
+    cli::CreateOptions sub_opts;
+    sub_opts.name = "SubDemo";
+    sub_opts.parent_dir = cli::pathToUtf8(tmp);
+    sub_opts.tmpl = "material";
+    sub_opts.kit_source = "submodule";
+    EXPECT_TRUE(cli::runCreateCommand(ctx, sub_opts) == 0);
+    const auto sub_cm = cli::readAllText(tmp / "SubDemo" / "CMakeLists.txt");
+    EXPECT_TRUE(sub_cm.has_value());
+    EXPECT_TRUE(sub_cm->find("if(NOT TARGET Reflet::Ui)") != std::string::npos);
+    EXPECT_TRUE(sub_cm->find("third_party/reflet") != std::string::npos);
+    EXPECT_TRUE(sub_cm->find("kits/material") != std::string::npos);
+
+    const fs::path bad_toml = tmp / "bad.toml";
+    EXPECT_TRUE(cli::writeAllText(bad_toml, "[broken\nkey = "));
+    std::string err;
+    EXPECT_TRUE(!cli::syncConfigFile(bad_toml, tmp / "bad.cmake", err));
+    EXPECT_TRUE(!err.empty());
+
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+  }
+
+  void testIconScanner() {
+    const fs::path tmp = makeTempDir("icons");
+    const fs::path hdr = tmp / "material_icons.h";
+    EXPECT_TRUE(cli::writeAllText(hdr, R"(
+      enum class MaterialIcon : uint16_t { Home, Search, Settings };
+      constexpr IconInfo kIcons[] = {
+        {0xE88Au, "home"},
+        {0xE8B6u, "search"},
+        {0xE8B8u, "settings"},
+      };
+    )"));
+
+    cli::IconTables tables;
+    cli::loadMaterialIconTables(hdr, {}, tables);
+    cli::IconScanResult scan;
+    cli::scanSourceForIcons("auto a = MaterialIcon::Home; auto b = materialIconFromName(\"search\");", tables, scan);
+    EXPECT_TRUE(scan.used.size() == 2u);
+    EXPECT_TRUE(scan.used["Home"] == 0xE88Au && scan.used["Search"] == 0xE8B6u);
+
+    std::string csv;
+    std::string err;
+    EXPECT_TRUE(cli::parseUnicodeRanges("U+0020-007E, 0x00A0", csv, err));
+    EXPECT_TRUE(csv == "0020-007E,00A0");
+
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+  }
+
+  void testCliBinarySmoke() {
+    const std::string bin = REFLET_CLI_BIN_PATH;
+    const auto ver = cli::runProcess({bin, "--version"});
+    EXPECT_TRUE(ver.launched && ver.exit_code == 0 && ver.stdout_text.find("1.0.0") != std::string::npos);
+
+    const auto doc = cli::runProcess({bin, "doctor", "--json"});
+    EXPECT_TRUE(doc.launched);
+    const json j = json::parse(doc.stdout_text);
+    EXPECT_TRUE(j.is_object() && j.contains("checks") && j["checks"].is_array() && !j["checks"].empty());
+
+    const auto klist = cli::runProcess({bin, "kit", "list"});
+    EXPECT_TRUE(klist.launched && klist.exit_code == 0 && klist.stdout_text.find("material") != std::string::npos);
+
+    const auto kver = cli::runProcess({bin, "kit", "verify-map", "--kit", "material"});
+    EXPECT_TRUE(kver.launched && kver.exit_code == 0 && kver.stdout_text.find("112/112") != std::string::npos);
+  }
+
+}  // namespace
+
+int main() {
+  testEd25519KeygenSignVerify();
+  testSharedFpakAndOtaRoundTrip();
+  testSharedFmtsBaker();
+  testRegistryAndSiblingKitResolution();
+  testTomlConfigAndCreate();
+  testIconScanner();
+  testCliBinarySmoke();
+
+  if (g_failures > 0) {
+    std::fprintf(stderr, "FAILED: %d check(s) failed.\n", g_failures);
+    return 1;
+  }
+  std::printf("ALL reflet-cli tests passed.\n");
+  return 0;
+}

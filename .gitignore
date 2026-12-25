@@ -1,0 +1,12 @@
+build/
+out/
+CMake/build/
+*.fpak
+*.rpatch
+*.fmts
+.reflet_assets.lock.json
+.reflet/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

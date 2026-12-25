@@ -1,0 +1,21 @@
+#pragma once
+
+/// @file build_command.h
+/// @brief `reflet build [--preset <name>] [--strip] [--pack]`.
+
+#include "base/cli_context.h"
+
+#include <string>
+
+namespace reflet::cli {
+
+  struct BuildOptions {
+    std::string preset{};
+    std::string config_file{"reflet.toml"};
+    bool strip{false};
+    bool pack{false};
+  };
+
+  [[nodiscard]] int runBuildCommand(const CliContext& ctx, const BuildOptions& opts);
+
+}  // namespace reflet::cli

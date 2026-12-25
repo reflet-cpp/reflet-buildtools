@@ -1,0 +1,528 @@
+#include "platform/paths.h"
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
+#include <system_error>
+
+#if defined(_WIN32)
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#else
+#include <unistd.h>
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
+#endif
+#endif
+
+namespace reflet::cli {
+
+  namespace {
+
+    namespace fs = std::filesystem;
+
+#if defined(_WIN32)
+    std::wstring utf8ToWide(std::string_view s) noexcept {
+      if (s.empty()) {
+        return {};
+      }
+      const int needed = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+      if (needed <= 0) {
+        return {};
+      }
+      std::wstring out(static_cast<std::size_t>(needed), L'\0');
+      MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), out.data(), needed);
+      return out;
+    }
+
+    std::string wideToUtf8(std::wstring_view ws) noexcept {
+      if (ws.empty()) {
+        return {};
+      }
+      const int needed =
+          WideCharToMultiByte(CP_UTF8, 0, ws.data(), static_cast<int>(ws.size()), nullptr, 0, nullptr, nullptr);
+      if (needed <= 0) {
+        return {};
+      }
+      std::string out(static_cast<std::size_t>(needed), '\0');
+      WideCharToMultiByte(CP_UTF8, 0, ws.data(), static_cast<int>(ws.size()), out.data(), needed, nullptr, nullptr);
+      return out;
+    }
+#endif
+
+    bool isExecutableFile(const fs::path& p) noexcept {
+      std::error_code ec;
+      if (!fs::is_regular_file(p, ec) || ec) {
+        return false;
+      }
+#if defined(_WIN32)
+      return true;
+#else
+      return ::access(p.c_str(), X_OK) == 0;
+#endif
+    }
+
+    std::optional<fs::path> probeCandidateWithExeSuffixes(const fs::path& base) noexcept {
+      if (isExecutableFile(base)) {
+        return base;
+      }
+#if defined(_WIN32)
+      if (base.extension().empty()) {
+        for (const char* ext : {".exe", ".cmd", ".bat"}) {
+          fs::path with_ext = base;
+          with_ext += ext;
+          if (isExecutableFile(with_ext)) {
+            return with_ext;
+          }
+        }
+      }
+#endif
+      return std::nullopt;
+    }
+
+    std::FILE* openStdioFile(const fs::path& p, const char* mode) noexcept {
+#if defined(_MSC_VER)
+      wchar_t wmode[8]{};
+      for (std::size_t i = 0; i < 7 && mode[i] != '\0'; ++i) {
+        wmode[i] = static_cast<wchar_t>(mode[i]);
+      }
+      std::FILE* f = nullptr;
+      if (_wfopen_s(&f, p.c_str(), wmode) != 0) {
+        return nullptr;
+      }
+      return f;
+#elif defined(_WIN32)
+      wchar_t wmode[8]{};
+      for (std::size_t i = 0; i < 7 && mode[i] != '\0'; ++i) {
+        wmode[i] = static_cast<wchar_t>(mode[i]);
+      }
+      return _wfopen(p.c_str(), wmode);
+#else
+      return std::fopen(p.c_str(), mode);
+#endif
+    }
+
+  }  // namespace
+
+  std::string pathToUtf8(const std::filesystem::path& p) noexcept {
+#if defined(_WIN32)
+    return wideToUtf8(p.native());
+#else
+    return p.string();
+#endif
+  }
+
+  std::string pathToGenericUtf8(const std::filesystem::path& p) noexcept {
+    std::string s = pathToUtf8(p);
+    std::replace(s.begin(), s.end(), '\\', '/');
+    return s;
+  }
+
+  std::string getEnvVar(std::string_view name) noexcept {
+    if (name.empty()) {
+      return {};
+    }
+#if defined(_WIN32)
+    const std::wstring wname = utf8ToWide(name);
+    if (wname.empty()) {
+      return {};
+    }
+    const DWORD len = GetEnvironmentVariableW(wname.c_str(), nullptr, 0);
+    if (len == 0) {
+      return {};
+    }
+    std::wstring buf(static_cast<std::size_t>(len), L'\0');
+    const DWORD written = GetEnvironmentVariableW(wname.c_str(), buf.data(), len);
+    if (written == 0) {
+      return {};
+    }
+    buf.resize(static_cast<std::size_t>(written));
+    return wideToUtf8(buf);
+#else
+    const std::string key(name);
+    const char* val = std::getenv(key.c_str());
+    return val ? std::string(val) : std::string{};
+#endif
+  }
+
+  std::filesystem::path homeDir() noexcept {
+#if defined(_WIN32)
+    const std::string profile = getEnvVar("USERPROFILE");
+    if (!profile.empty()) {
+      return fs::path(utf8ToWide(profile));
+    }
+    const std::string drive = getEnvVar("HOMEDRIVE");
+    const std::string path = getEnvVar("HOMEPATH");
+    if (!drive.empty() && !path.empty()) {
+      return fs::path(utf8ToWide(drive + path));
+    }
+    return {};
+#else
+    const std::string home = getEnvVar("HOME");
+    return home.empty() ? fs::path{} : fs::path(home);
+#endif
+  }
+
+  std::filesystem::path cacheDir() noexcept {
+#if defined(_WIN32)
+    const std::string local = getEnvVar("LOCALAPPDATA");
+    if (!local.empty()) {
+      return fs::path(utf8ToWide(local));
+    }
+    const fs::path h = homeDir();
+    return h.empty() ? fs::path{} : (h / "AppData" / "Local");
+#elif defined(__APPLE__)
+    const fs::path h = homeDir();
+    return h.empty() ? fs::path{} : (h / "Library" / "Caches");
+#else
+    const std::string xdg = getEnvVar("XDG_CACHE_HOME");
+    if (!xdg.empty()) {
+      return fs::path(xdg);
+    }
+    const fs::path h = homeDir();
+    return h.empty() ? fs::path{} : (h / ".cache");
+#endif
+  }
+
+  std::filesystem::path configDir() noexcept {
+#if defined(_WIN32)
+    const std::string appdata = getEnvVar("APPDATA");
+    if (!appdata.empty()) {
+      return fs::path(utf8ToWide(appdata));
+    }
+    const fs::path h = homeDir();
+    return h.empty() ? fs::path{} : (h / "AppData" / "Roaming");
+#elif defined(__APPLE__)
+    const fs::path h = homeDir();
+    return h.empty() ? fs::path{} : (h / "Library" / "Application Support");
+#else
+    const std::string xdg = getEnvVar("XDG_CONFIG_HOME");
+    if (!xdg.empty()) {
+      return fs::path(xdg);
+    }
+    const fs::path h = homeDir();
+    return h.empty() ? fs::path{} : (h / ".config");
+#endif
+  }
+
+  std::filesystem::path executablePath() noexcept {
+#if defined(_WIN32)
+    std::wstring buf(MAX_PATH, L'\0');
+    for (int attempt = 0; attempt < 4; ++attempt) {
+      const DWORD n = GetModuleFileNameW(nullptr, buf.data(), static_cast<DWORD>(buf.size()));
+      if (n == 0) {
+        return {};
+      }
+      if (n < buf.size()) {
+        buf.resize(static_cast<std::size_t>(n));
+        return fs::path(buf);
+      }
+      buf.resize(buf.size() * 2u);
+    }
+    return {};
+#elif defined(__APPLE__)
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    if (size == 0) {
+      return {};
+    }
+    std::string buf(size, '\0');
+    if (_NSGetExecutablePath(buf.data(), &size) != 0) {
+      return {};
+    }
+    std::error_code ec;
+    const fs::path canon = fs::canonical(fs::path(buf.c_str()), ec);
+    return ec ? fs::path(buf.c_str()) : canon;
+#else
+    std::error_code ec;
+    const fs::path exe = fs::read_symlink("/proc/self/exe", ec);
+    return ec ? fs::path{} : exe;
+#endif
+  }
+
+  bool looksLikeRefletRoot(const std::filesystem::path& dir) noexcept {
+    std::error_code ec;
+    if (dir.empty() || !fs::is_directory(dir, ec) || ec) {
+      return false;
+    }
+    const bool has_fpak = fs::is_regular_file(dir / "reflet_base" / "io" / "fpak.h", ec) && !ec;
+    ec.clear();
+    const bool has_project_cmake = fs::is_regular_file(dir / "CMake" / "RefletProject.cmake", ec) && !ec;
+    return has_fpak && has_project_cmake;
+  }
+
+  std::optional<std::filesystem::path> findExecutable(
+      std::string_view name,
+      const std::optional<std::filesystem::path>& reflet_root) noexcept {
+    if (name.empty()) {
+      return std::nullopt;
+    }
+
+    const fs::path name_path(name);
+    if (name_path.is_absolute()) {
+      return probeCandidateWithExeSuffixes(name_path);
+    }
+
+    // 1. <cache>/reflet/bin/<name>
+    if (const fs::path cdir = cacheDir(); !cdir.empty()) {
+      if (auto found = probeCandidateWithExeSuffixes(cdir / "reflet" / "bin" / name_path)) {
+        return found;
+      }
+    }
+
+    // 2. Sibling/explicit Reflet root tool directories & build outputs
+    auto probeRoot = [&](const fs::path& root) -> std::optional<fs::path> {
+      const fs::path tool_dir = root / "CMake" / "reflet_tools" / name_path;
+      std::error_code ec;
+      if (fs::is_directory(tool_dir, ec) && !ec) {
+        const std::array<const char*, 4> os_dirs = {
+#if defined(_WIN32)
+            "win32", "windows", "x64", "bin"
+#elif defined(__APPLE__)
+            "macos", "darwin", "osx", "bin"
+#else
+            "linux", "posix", "x64", "bin"
+#endif
+        };
+        for (const char* sub : os_dirs) {
+          if (auto found = probeCandidateWithExeSuffixes(tool_dir / sub / name_path)) {
+            return found;
+          }
+        }
+        if (auto found = probeCandidateWithExeSuffixes(tool_dir / name_path)) {
+          return found;
+        }
+        for (const auto& entry : fs::recursive_directory_iterator(tool_dir, ec)) {
+          if (ec) {
+            break;
+          }
+          std::error_code fec;
+          if (!entry.is_regular_file(fec) || fec) {
+            continue;
+          }
+          const std::string stem = pathToUtf8(entry.path().stem());
+          const std::string fname = pathToUtf8(entry.path().filename());
+          if ((fname == name || stem == name) && isExecutableFile(entry.path())) {
+            return entry.path();
+          }
+        }
+      }
+
+      const fs::path build_root = root / "CMake" / "build";
+      ec.clear();
+      if (fs::is_directory(build_root, ec) && !ec) {
+        for (const auto& entry : fs::directory_iterator(build_root, ec)) {
+          if (ec) {
+            break;
+          }
+          std::error_code dec;
+          if (!entry.is_directory(dec) || dec) {
+            continue;
+          }
+          if (auto found = probeCandidateWithExeSuffixes(entry.path() / "bin" / name_path)) {
+            return found;
+          }
+        }
+      }
+      return std::nullopt;
+    };
+
+    if (reflet_root) {
+      if (auto found = probeRoot(*reflet_root)) {
+        return found;
+      }
+    }
+
+    // Also probe sibling directories relative to CWD for a Reflet engine root.
+    std::error_code ec;
+    const fs::path cwd = fs::current_path(ec);
+    if (!ec && !cwd.parent_path().empty()) {
+      for (const auto& entry : fs::directory_iterator(cwd.parent_path(), ec)) {
+        if (ec) {
+          break;
+        }
+        std::error_code dec;
+        if (entry.is_directory(dec) && !dec && looksLikeRefletRoot(entry.path())) {
+          if (auto found = probeRoot(entry.path())) {
+            return found;
+          }
+        }
+      }
+    }
+
+    // 3. PATH
+    const std::string path_env = getEnvVar("PATH");
+    if (!path_env.empty()) {
+#if defined(_WIN32)
+      constexpr char kSep = ';';
+#else
+      constexpr char kSep = ':';
+#endif
+      std::size_t start = 0;
+      while (start <= path_env.size()) {
+        const std::size_t sep = path_env.find(kSep, start);
+        const std::size_t len = (sep == std::string::npos) ? (path_env.size() - start) : (sep - start);
+        if (len > 0) {
+          const std::string_view dir_sv(path_env.data() + start, len);
+#if defined(_WIN32)
+          fs::path dir(utf8ToWide(dir_sv));
+#else
+          fs::path dir(dir_sv);
+#endif
+          if (auto found = probeCandidateWithExeSuffixes(dir / name_path)) {
+            return found;
+          }
+        }
+        if (sep == std::string::npos) {
+          break;
+        }
+        start = sep + 1;
+      }
+    }
+
+    // 4. Standard Unix prefixes
+#if !defined(_WIN32)
+    for (const char* prefix : {"/usr/bin", "/usr/local/bin", "/opt/homebrew/bin"}) {
+      if (auto found = probeCandidateWithExeSuffixes(fs::path(prefix) / name_path)) {
+        return found;
+      }
+    }
+#endif
+
+    return std::nullopt;
+  }
+
+  std::optional<std::vector<uint8_t>> readAllBytes(const std::filesystem::path& p) noexcept {
+    std::FILE* f = openStdioFile(p, "rb");
+    if (!f) {
+      return std::nullopt;
+    }
+    std::vector<uint8_t> out;
+    if (std::fseek(f, 0, SEEK_END) == 0) {
+      const long sz = std::ftell(f);
+      if (sz >= 0 && std::fseek(f, 0, SEEK_SET) == 0) {
+        if (sz == 0) {
+          std::fclose(f);
+          return out;
+        }
+        out.resize(static_cast<std::size_t>(sz));
+        const std::size_t got = std::fread(out.data(), 1u, out.size(), f);
+        std::fclose(f);
+        if (got != out.size()) {
+          return std::nullopt;
+        }
+        return out;
+      }
+    }
+    std::rewind(f);
+    uint8_t buf[4096];
+    std::size_t n = 0;
+    while ((n = std::fread(buf, 1u, sizeof(buf), f)) > 0) {
+      out.insert(out.end(), buf, buf + n);
+    }
+    const bool err = std::ferror(f) != 0;
+    std::fclose(f);
+    if (err) {
+      return std::nullopt;
+    }
+    return out;
+  }
+
+  std::optional<std::string> readAllText(const std::filesystem::path& p) noexcept {
+    auto bytes = readAllBytes(p);
+    if (!bytes) {
+      return std::nullopt;
+    }
+    return std::string(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+  }
+
+  bool writeAllBytes(const std::filesystem::path& p, std::span<const uint8_t> data) noexcept {
+    if (p.empty()) {
+      return false;
+    }
+    std::error_code ec;
+    const fs::path parent = p.parent_path();
+    if (!parent.empty()) {
+      fs::create_directories(parent, ec);
+      if (ec) {
+        return false;
+      }
+    }
+    std::FILE* f = openStdioFile(p, "wb");
+    if (!f) {
+      return false;
+    }
+    const bool write_ok = data.empty() || (std::fwrite(data.data(), 1u, data.size(), f) == data.size());
+    const bool close_ok = std::fclose(f) == 0;
+    return write_ok && close_ok;
+  }
+
+  bool writeAllText(const std::filesystem::path& p, std::string_view text) noexcept {
+    return writeAllBytes(p, std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(text.data()), text.size()));
+  }
+
+  std::string_view trimView(std::string_view s) noexcept {
+    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.front())) != 0) {
+      s.remove_prefix(1u);
+    }
+    while (!s.empty() && std::isspace(static_cast<unsigned char>(s.back())) != 0) {
+      s.remove_suffix(1u);
+    }
+    return s;
+  }
+
+  std::string firstLine(std::string_view text) {
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+      const std::size_t nl = text.find('\n', pos);
+      const std::size_t len = (nl == std::string_view::npos) ? (text.size() - pos) : (nl - pos);
+      const std::string_view line = trimView(text.substr(pos, len));
+      if (!line.empty()) {
+        return std::string(line);
+      }
+      if (nl == std::string_view::npos) {
+        break;
+      }
+      pos = nl + 1u;
+    }
+    return {};
+  }
+
+  std::string toLowerAscii(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (const char ch : s) {
+      out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+    }
+    return out;
+  }
+
+  std::string toUpperAscii(std::string_view s) {
+    std::string out;
+    out.reserve(s.size());
+    for (const char ch : s) {
+      out.push_back(static_cast<char>(std::toupper(static_cast<unsigned char>(ch))));
+    }
+    return out;
+  }
+
+  std::string replaceAll(std::string text, std::string_view from, std::string_view to) {
+    if (from.empty()) {
+      return text;
+    }
+    std::size_t pos = 0;
+    while ((pos = text.find(from, pos)) != std::string::npos) {
+      text.replace(pos, from.size(), to);
+      pos += to.size();
+    }
+    return text;
+  }
+
+}  // namespace reflet::cli

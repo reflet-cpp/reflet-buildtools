@@ -1,0 +1,413 @@
+#include "base/cli_context.h"
+#include "base/version.h"
+#include "commands/assets_command.h"
+#include "commands/build_command.h"
+#include "commands/config_command.h"
+#include "commands/create_command.h"
+#include "commands/doctor_command.h"
+#include "commands/font_command.h"
+#include "commands/kit_command.h"
+#include "commands/pack_command.h"
+#include "commands/patch_command.h"
+#include "commands/release_command.h"
+#include "commands/setup_command.h"
+#include "platform/paths.h"
+
+#include <CLI/CLI11.hpp>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace {
+
+  void registerPackFlags(CLI::App* cmd, reflet::cli::PackOptions& opts) {
+    cmd->add_option("--out", opts.out_path, "Output .fpak bundle path")->required();
+    cmd->add_option("--key", opts.hmac_key, "Sign bundle with HMAC-SHA256");
+    cmd->add_option("--ed25519-key", opts.ed25519_key, "Sign bundle with Ed25519 seed (file or 64-char hex)");
+    cmd->add_flag("--no-sign", opts.no_sign, "Skip SHA-256 / HMAC manifest signing");
+    cmd->add_flag("--preserve-dirs", opts.preserve_dirs, "Preserve relative paths inside directory inputs");
+    cmd->add_flag("--verbose", opts.verbose, "Print each packed entry");
+    cmd->add_option("--exclude", opts.excludes, "Exclude matching filenames/relative paths (repeatable)");
+    cmd->add_option("--shaders", opts.shader_dirs, "Pack shaders recursively (auto-detects cs_* compute)");
+    cmd->add_option("--shader-file", opts.shader_files, "Pack a single shader file");
+    cmd->add_option("--fonts", opts.font_dirs, "Pack .fmts font atlases recursively");
+    cmd->add_option("--font-file", opts.font_files, "Pack a single .fmts font file");
+    cmd->add_option("--assets", opts.asset_dirs, "Pack generic assets recursively");
+    cmd->add_option("--file", opts.asset_files, "Pack a single generic asset file");
+    cmd->add_option("--pipelines", opts.pipeline_dirs, "Pack pipeline blobs recursively");
+    cmd->add_option("--pipeline-file", opts.pipeline_files, "Pack a single pipeline blob file");
+  }
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  CLI::App app{"Reflet CLI — standalone toolchain for building, packaging, and patching Reflet apps", "reflet"};
+  app.require_subcommand(1);
+
+  reflet::cli::CliContext ctx;
+  app.add_option("--reflet-root", ctx.explicit_reflet_root, "Path to the Reflet engine repository root");
+  app.add_flag("-v,--verbose", ctx.verbose, "Enable verbose output");
+  app.set_version_flag("-V,--version", std::string(reflet::cli::kCliName) + " " +
+                                           std::string(reflet::cli::kCliVersion) + " (" +
+                                           std::string(reflet::cli::hostOsName()) + "-" +
+                                           std::string(reflet::cli::hostArchName()) + ")");
+
+  int exit_code = 0;
+
+  // State structs live for the full duration of `app.parse(argc, argv)`.
+  struct DoctorArgs {
+    bool json{false};
+    bool verbose{false};
+  } doctor_args;
+
+  struct SetupArgs {
+    std::string tool{"all"};
+    bool check_only{false};
+  } setup_args;
+
+  reflet::cli::CreateOptions create_opts;
+
+  struct ConfigSyncArgs {
+    std::string file{"reflet.toml"};
+    std::string out{"reflet.config.cmake"};
+  } config_args;
+
+  reflet::cli::PackOptions pack_opts;
+
+  struct FontBakeArgs {
+    std::string bin_path;
+    std::string json_path;
+    std::string out_path;
+    std::vector<std::string> gen_cmd;
+  } font_args;
+
+  reflet::cli::AssetsFetchOptions assets_fetch_opts;
+  reflet::cli::AssetsStripOptions assets_strip_opts;
+
+  struct AssetsPackArgs {
+    std::string in_dir;
+    std::string kind{"asset"};
+    reflet::cli::PackOptions opts;
+  } assets_pack_args;
+
+  std::string assets_clean_dir;
+
+  reflet::cli::ReleaseCreateOptions release_opts;
+  reflet::cli::PatchCreateOptions patch_create_opts;
+
+  struct PatchInspectArgs {
+    std::string file;
+    std::string key;
+    std::string ed25519_pub;
+  } patch_inspect_args;
+
+  std::string patch_keygen_out{"."};
+
+  reflet::cli::PatchVerifyOptions patch_verify_opts;
+  reflet::cli::BuildOptions build_opts;
+
+  // reflet doctor
+  {
+    auto* cmd = app.add_subcommand("doctor", "Inspect toolchain, SDKs, GPU, companion tools & GitHub auth");
+    cmd->add_flag("--json", doctor_args.json, "Emit machine-readable JSON report");
+    cmd->add_flag("-v,--verbose", doctor_args.verbose, "Show detailed compiler and tool versions");
+    cmd->callback([&]() {
+      exit_code = reflet::cli::runDoctorCommand(ctx, ctx.verbose || doctor_args.verbose, doctor_args.json);
+    });
+  }
+
+  // reflet setup
+  {
+    auto* cmd = app.add_subcommand("setup", "Check companion tools & print OS install instructions");
+    cmd->add_option("--tool", setup_args.tool, "Tool to inspect: hb-subset | shaderc | msdf-atlas-gen | all");
+    cmd->add_flag("--check", setup_args.check_only, "Only check presence without printing install instructions");
+    cmd->callback([&]() { exit_code = reflet::cli::runSetupCommand(ctx, setup_args.tool, setup_args.check_only); });
+  }
+
+  // reflet create
+  {
+    auto* cmd = app.add_subcommand("create", "Scaffold a new Reflet application project");
+    cmd->add_option("name", create_opts.name, "Project name")->required();
+    cmd->add_option("--dir", create_opts.parent_dir, "Parent directory");
+    cmd->add_option("--template", create_opts.tmpl, "Project template: app | material | cupertino | embedded")
+        ->check(CLI::IsMember({"app", "material", "cupertino", "embedded"}));
+    cmd->add_option("--preset", create_opts.preset, "Material default preset: m2 | m3 | expressive")
+        ->check(CLI::IsMember({"m2", "m3", "expressive"}));
+    auto* kits_opt = cmd->add_option("--kits", create_opts.kits, "Kits to enable (comma-separated or repeatable)");
+    cmd->add_option("--kit-source", create_opts.kit_source, "Kit source: local | submodule | github")
+        ->check(CLI::IsMember({"local", "submodule", "github"}));
+    cmd->add_option("--assets", create_opts.assets_mode, "Asset mode: embedded | fpak | directory")
+        ->check(CLI::IsMember({"embedded", "fpak", "directory"}));
+    cmd->add_flag("--strip-fonts", create_opts.strip_fonts, "Add [assets.strip] and [assets.msdf] sections");
+    cmd->add_flag("--traceql", create_opts.traceql, "Enable TraceQL telemetry bridge");
+    cmd->add_flag("--ota", create_opts.ota, "Add Shorebird-style [patch] OTA section and ota kit");
+    cmd->add_option("--reflet-path", create_opts.reflet_path, "Path to Reflet engine checkout");
+    cmd->callback([&, kits_opt]() {
+      create_opts.kits_specified = kits_opt->count() > 0;
+      exit_code = reflet::cli::runCreateCommand(ctx, create_opts);
+    });
+  }
+
+  // reflet config sync
+  {
+    auto* cfg = app.add_subcommand("config", "Manage reflet.toml and generated CMake config");
+    cfg->require_subcommand(1);
+    auto* sync = cfg->add_subcommand("sync", "Generate flag-free reflet.config.cmake from reflet.toml");
+    sync->add_option("--file", config_args.file, "Input reflet.toml path");
+    sync->add_option("--out", config_args.out, "Output reflet.config.cmake path");
+    sync->callback([&]() { exit_code = reflet::cli::runConfigSyncCommand(config_args.file, config_args.out); });
+  }
+
+  // reflet pack
+  {
+    auto* cmd = app.add_subcommand("pack", "Pack assets, shaders, fonts & pipelines into a .fpak bundle");
+    registerPackFlags(cmd, pack_opts);
+    cmd->callback([&]() { exit_code = reflet::cli::runPackCommand(pack_opts); });
+  }
+
+  // reflet font bake-fmts
+  {
+    auto* font = app.add_subcommand("font", "Font atlas conversion utilities");
+    font->require_subcommand(1);
+    auto* bake = font->add_subcommand("bake-fmts", "Convert msdf-atlas-gen .bin + .json to .fmts v1");
+    bake->add_option("atlas_bin", font_args.bin_path, "Input RGBA8 atlas .bin")->required();
+    bake->add_option("atlas_json", font_args.json_path, "Input msdf-atlas-gen .json")->required();
+    bake->add_option("out_fmts", font_args.out_path, "Output .fmts file")->required();
+    bake->add_option("--generate", font_args.gen_cmd,
+                     "Optional trailing generator command (enforces -charset coverage)")
+        ->expected(1, -1);
+    bake->allow_extras();
+    bake->callback([&, bake]() {
+      std::vector<std::string> full_gen = font_args.gen_cmd;
+      const auto extras = bake->remaining();
+      full_gen.insert(full_gen.end(), extras.begin(), extras.end());
+      exit_code =
+          reflet::cli::runFontBakeFmtsCommand(font_args.bin_path, font_args.json_path, font_args.out_path, full_gen);
+    });
+  }
+
+  // reflet assets <fetch|strip|pack|clean>
+  {
+    auto* assets = app.add_subcommand("assets", "Manage upstream assets, glyph subsetting & .fpak bundles");
+    assets->require_subcommand(1);
+
+    auto* fetch = assets->add_subcommand("fetch", "Fetch pinned upstream assets into local directory");
+    fetch->add_option("--kit", assets_fetch_opts.kit, "Kit identifier (default: material)");
+    fetch->add_option("--out", assets_fetch_opts.out_dir, "Output directory");
+    fetch->add_option("--track", assets_fetch_opts.track, "Only fetch a specific track");
+    fetch->add_flag("--force", assets_fetch_opts.force, "Re-download existing files");
+    fetch->add_flag("--keep-old", assets_fetch_opts.keep_old, "Do not prune stale lockfile-tracked assets");
+    fetch->callback([&]() { exit_code = reflet::cli::runAssetsFetchCommand(ctx, assets_fetch_opts); });
+
+    auto* strip = assets->add_subcommand("strip", "Scan sources for MaterialIcon usage and subset fonts");
+    strip->add_option("--src", assets_strip_opts.src_dirs, "Source files/directories to scan")
+        ->required()
+        ->expected(1, -1);
+    strip->add_option("--out", assets_strip_opts.out_dir, "Output directory")->required();
+    strip->add_option("--icons-font", assets_strip_opts.icons_font, "Input Material Symbols TTF font");
+    strip->add_option("--text-font", assets_strip_opts.text_font, "Input UI/text TTF font");
+    strip->add_option("--ranges", assets_strip_opts.ranges, "Unicode ranges for --text-font (default: U+0020-007E)");
+    strip->add_option("--extra-icons", assets_strip_opts.extra_icons, "Extra icon enum or snake_case names (CSV)");
+    strip->add_option("--variations", assets_strip_opts.variations, "OpenType axis bounds/values (e.g. wght=400..700)");
+    strip->add_option("--codepoints", assets_strip_opts.codepoints_file, "Optional .codepoints supplement");
+    strip->add_option("--emit-header", assets_strip_opts.emit_header, "Emit reflet_used_icons.h");
+    strip->add_flag("--allow-unstripped", assets_strip_opts.allow_unstripped,
+                    "Copy full font with warning if hb-subset/pyftsubset is missing");
+    strip->callback([&]() { exit_code = reflet::cli::runAssetsStripCommand(ctx, assets_strip_opts); });
+
+    auto* pack = assets->add_subcommand("pack", "Pack an asset directory into a .fpak bundle");
+    pack->add_option("--in", assets_pack_args.in_dir, "Input directory shorthand");
+    pack->add_option("--kind", assets_pack_args.kind, "Entry kind for --in: asset | shader | font | pipeline")
+        ->check(CLI::IsMember({"asset", "shader", "font", "pipeline"}));
+    registerPackFlags(pack, assets_pack_args.opts);
+    pack->callback([&]() {
+      exit_code =
+          reflet::cli::runAssetsPackCommand(assets_pack_args.in_dir, assets_pack_args.kind, assets_pack_args.opts);
+    });
+
+    auto* clean = assets->add_subcommand("clean", "Prune stale lockfile-tracked assets");
+    clean->add_option("--dir", assets_clean_dir, "Assets directory containing .reflet_assets.lock.json")->required();
+    clean->callback([&]() { exit_code = reflet::cli::runAssetsCleanCommand(ctx, assets_clean_dir); });
+  }
+
+  // reflet kit & reflet upstream alias (state held in shared_ptr so both subcommand trees are independent).
+  struct KitAddArgs {
+    std::string name;
+    std::string source{"local"};
+    std::string file{"reflet.toml"};
+  };
+  struct KitNameArg {
+    std::string kit{"material"};
+  };
+  struct KitUpdateArgs {
+    std::string url{};
+  };
+  struct KitGenerateArgs {
+    std::string kit{"material"};
+    bool check_only{false};
+  };
+  struct KitPlanArgs {
+    std::string kit{"material"};
+    std::string track{};
+    bool json_out{false};
+  };
+  std::vector<std::shared_ptr<KitAddArgs>> kit_add_pool;
+  std::vector<std::shared_ptr<KitNameArg>> kit_name_pool;
+  std::vector<std::shared_ptr<KitUpdateArgs>> kit_update_pool;
+  std::vector<std::shared_ptr<KitGenerateArgs>> kit_gen_pool;
+  std::vector<std::shared_ptr<KitPlanArgs>> kit_plan_pool;
+
+  auto registerKitSubcommands = [&](CLI::App* parent) {
+    parent->require_subcommand(1);
+
+    auto* list = parent->add_subcommand("list", "List available Reflet kits from registry");
+    list->callback([&]() { exit_code = reflet::cli::runKitListCommand(ctx); });
+
+    auto upd_args = std::make_shared<KitUpdateArgs>();
+    kit_update_pool.push_back(upd_args);
+    auto* upd = parent->add_subcommand("update", "Fetch latest kits.json from reflet-registry");
+    upd->add_option("--url", upd_args->url, "Override registry URL");
+    upd->callback([&, upd_args]() { exit_code = reflet::cli::runKitUpdateCommand(ctx, upd_args->url); });
+
+    auto add_args = std::make_shared<KitAddArgs>();
+    kit_add_pool.push_back(add_args);
+    auto* add = parent->add_subcommand("add", "Enable a kit in reflet.toml and sync reflet.config.cmake");
+    add->add_option("name", add_args->name, "Kit name")->required();
+    add->add_option("--source", add_args->source, "Kit source: local | submodule | github")
+        ->check(CLI::IsMember({"local", "submodule", "github"}));
+    add->add_option("--file", add_args->file, "Path to reflet.toml");
+    add->callback([&, add_args]() {
+      exit_code = reflet::cli::runKitAddCommand(ctx, add_args->name, add_args->source, add_args->file);
+    });
+
+    for (const char* sub_name : {"status", "check", "verify-map", "history"}) {
+      auto arg = std::make_shared<KitNameArg>();
+      kit_name_pool.push_back(arg);
+      const std::string sub_str(sub_name);
+      auto* s = parent->add_subcommand(sub_str, "Run upstream " + sub_str);
+      s->add_option("--kit", arg->kit, "Kit name (default: material)");
+      s->callback([&, sub_str, arg]() { exit_code = reflet::cli::runKitSubcommand(ctx, sub_str, arg->kit); });
+    }
+
+    auto gen_args = std::make_shared<KitGenerateArgs>();
+    kit_gen_pool.push_back(gen_args);
+    auto* gen = parent->add_subcommand("generate", "Generate *_upstream.h from upstream.json");
+    gen->add_option("--kit", gen_args->kit, "Kit name (default: material)");
+    gen->add_flag("--check", gen_args->check_only, "Verify generated header is up to date without writing");
+    gen->callback(
+        [&, gen_args]() { exit_code = reflet::cli::runKitGenerateCommand(ctx, gen_args->kit, gen_args->check_only); });
+
+    auto plan_args = std::make_shared<KitPlanArgs>();
+    kit_plan_pool.push_back(plan_args);
+    auto* plan = parent->add_subcommand("plan", "Generate native upstream sync plan via GitHub Compare API");
+    plan->add_option("--kit", plan_args->kit, "Kit name (default: material)");
+    plan->add_option("--track", plan_args->track, "Filter to a single track ID");
+    plan->add_flag("--json", plan_args->json_out, "Emit machine-readable JSON plan");
+    plan->callback([&, plan_args]() {
+      exit_code = reflet::cli::runKitPlanCommand(ctx, plan_args->kit, plan_args->track, plan_args->json_out);
+    });
+  };
+  registerKitSubcommands(app.add_subcommand("kit", "Manage kits and inspect upstream parity"));
+  registerKitSubcommands(app.add_subcommand("upstream", "Alias for `reflet kit` upstream commands"));
+
+  // reflet release create
+  {
+    auto* rel = app.add_subcommand("release", "Record base releases for OTA patching");
+    rel->require_subcommand(1);
+    auto* create = rel->add_subcommand("create", "Record a base release manifest & SHA-256");
+    create->add_option("--version", release_opts.version, "Release semver (major.minor.patch)")->required();
+    create->add_option("--base-fpak", release_opts.base_fpak, "Path to base .fpak bundle")->required();
+    create->add_option("--out-dir", release_opts.out_dir, "Release metadata directory");
+    create->add_option("--channel", release_opts.channel, "Release channel");
+    create->add_option("--engine-abi", release_opts.engine_abi, "Engine ABI version");
+    create->add_option("--kit-abi", release_opts.kit_abi, "Kit ABI version");
+    create->add_option("--design-schema", release_opts.design_schema, "Design token schema hash (dec or 0x hex)");
+    create->add_option("--ui-schema", release_opts.ui_schema, "Declarative UI schema hash (dec or 0x hex)");
+    create->add_option("--host-api-hash", release_opts.host_api_hash, "Host API table hash (dec or 0x hex)");
+    create->add_option("--ed25519-key", release_opts.ed25519_key,
+                       "Optional Ed25519 seed (file or 64-char hex) to sign base release SHA-256");
+    create->callback([&]() { exit_code = reflet::cli::runReleaseCreateCommand(release_opts); });
+  }
+
+  // reflet patch <create|inspect|verify>
+  {
+    auto* patch = app.add_subcommand("patch", "Build, inspect & verify contract-checked .rpatch bundles");
+    patch->require_subcommand(1);
+
+    auto* keygen = patch->add_subcommand("keygen", "Generate an Ed25519 signing keypair (ota_ed25519.{key,pub})");
+    keygen->add_option("--out", patch_keygen_out, "Output directory (default: .)");
+    keygen->callback([&]() { exit_code = reflet::cli::runPatchKeygenCommand(patch_keygen_out); });
+
+    auto* create = patch->add_subcommand("create", "Create a delta .rpatch bundle against a base .fpak");
+    create->add_option("--base", patch_create_opts.base_path, "Base .fpak bundle")->required();
+    create->add_option("--new", patch_create_opts.new_path, "Updated .fpak bundle")->required();
+    create->add_option("--out", patch_create_opts.out_path, "Output .rpatch bundle")->required();
+    create->add_option("--patch-number", patch_create_opts.patch_number, "Monotonic patch number (>= 1)")->required();
+    create
+        ->add_option("--platform", patch_create_opts.platform, "Target platform: any|linux|windows|android|macos|wasm")
+        ->required();
+    create->add_option("--kind", patch_create_opts.kind, "Patch kind: assets | native");
+    create->add_option("--min-abi", patch_create_opts.min_abi, "Minimum engine ABI");
+    create->add_option("--key", patch_create_opts.hmac_key, "Optional HMAC-SHA256 signing key");
+    create->add_option("--ed25519-key", patch_create_opts.ed25519_key,
+                       "Optional Ed25519 signing seed (file or 64-char hex)");
+    create->add_option("--design", patch_create_opts.design_path, "Optional OTDG design patch payload");
+    create->add_option("--ui", patch_create_opts.ui_path, "Optional OTUI declarative UI patch payload");
+    create->add_option("--native-module", patch_create_opts.native_module_path,
+                       "Optional native module (linux/windows only)");
+    create->add_option("--channel", patch_create_opts.channel, "Target channel");
+    create->add_option("--contract-engine-abi", patch_create_opts.contract_engine_abi, "Contract engine ABI");
+    create->add_option("--contract-kit-abi", patch_create_opts.contract_kit_abi, "Contract kit ABI");
+    create->add_option("--contract-design-schema", patch_create_opts.contract_design_schema,
+                       "Design schema hash (dec or 0x hex)");
+    create->add_option("--contract-ui-schema", patch_create_opts.contract_ui_schema, "UI schema hash (dec or 0x hex)");
+    create->add_option("--contract-host-api-hash", patch_create_opts.contract_host_api_hash,
+                       "Host API hash (dec or 0x hex)");
+    create->add_option("--contract-min-host", patch_create_opts.contract_min_host, "Minimum host semver");
+    create->add_option("--contract-max-host", patch_create_opts.contract_max_host, "Maximum host semver");
+    create->callback([&]() { exit_code = reflet::cli::runPatchCreateCommand(patch_create_opts); });
+
+    auto* inspect = patch->add_subcommand("inspect", "Inspect header, metadata, contract & TOC of .fpak/.rpatch");
+    inspect->add_option("file", patch_inspect_args.file, "Input .fpak or .rpatch file")->required();
+    inspect->add_option("--key", patch_inspect_args.key, "Optional HMAC-SHA256 key");
+    inspect->add_option("--ed25519-pub", patch_inspect_args.ed25519_pub,
+                        "Optional Ed25519 public key (file or 64-char hex)");
+    inspect->callback([&]() {
+      exit_code = reflet::cli::runPatchInspectCommand(patch_inspect_args.file, patch_inspect_args.key,
+                                                      patch_inspect_args.ed25519_pub);
+    });
+
+    auto* verify = patch->add_subcommand("verify", "Cryptographically and contract-verify a .rpatch bundle");
+    verify->add_option("file", patch_verify_opts.file_path, "Input .rpatch file")->required();
+    verify->add_option("--base", patch_verify_opts.base_path, "Base .fpak to verify SHA-256 against");
+    verify->add_option("--key", patch_verify_opts.hmac_key, "Optional HMAC-SHA256 verification key");
+    verify->add_option("--ed25519-pub", patch_verify_opts.ed25519_pub,
+                       "Optional Ed25519 public key (file or 64-char hex)");
+    verify->add_option("--platform", patch_verify_opts.platform, "Target platform check");
+    auto* eabi_opt = verify->add_option("--engine-abi", patch_verify_opts.engine_abi, "Runtime engine ABI");
+    auto* kabi_opt = verify->add_option("--kit-abi", patch_verify_opts.kit_abi, "Runtime kit ABI");
+    verify->add_option("--host-version", patch_verify_opts.host_version, "Runtime host semver (major.minor.patch)");
+    verify->callback([&, eabi_opt, kabi_opt]() {
+      patch_verify_opts.has_engine_abi = eabi_opt->count() > 0;
+      patch_verify_opts.has_kit_abi = kabi_opt->count() > 0;
+      exit_code = reflet::cli::runPatchVerifyCommand(patch_verify_opts);
+    });
+  }
+
+  // reflet build
+  {
+    auto* cmd = app.add_subcommand("build", "Sync reflet.config.cmake, optionally strip/pack assets, and build");
+    cmd->add_option("--preset", build_opts.preset, "CMake configure/build preset");
+    cmd->add_option("--config", build_opts.config_file, "Path to reflet.toml");
+    cmd->add_flag("--strip", build_opts.strip, "Run `reflet assets strip` before building");
+    cmd->add_flag("--pack", build_opts.pack, "Run `reflet assets pack` before building");
+    cmd->callback([&]() { exit_code = reflet::cli::runBuildCommand(ctx, build_opts); });
+  }
+
+  try {
+    app.parse(argc, argv);
+  } catch (const CLI::ParseError& e) {
+    return app.exit(e);
+  }
+  return exit_code;
+}
