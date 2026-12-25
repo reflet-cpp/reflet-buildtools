@@ -1,6 +1,7 @@
 #include "commands/doctor_command.h"
 
 #include "github/auth.h"
+#include "github/toolchain_versions.h"
 #include "platform/paths.h"
 #include "platform/process.h"
 #include "platform/terminal.h"
@@ -204,59 +205,190 @@ namespace reflet::cli {
             }
           }
         }
-        std::string ndk = std::string(trimView(getEnvVar("ANDROID_NDK_HOME")));
-        if (ndk.empty()) {
-          ndk = std::string(trimView(getEnvVar("ANDROID_NDK_ROOT")));
-        }
-        if (ndk.empty() && !sdk.empty()) {
-          const fs::path ndk_root = fs::path(sdk) / "ndk";
-          std::error_code ec;
-          if (fs::is_directory(ndk_root, ec) && !ec) {
-            std::vector<fs::path> versions;
-            for (const auto& entry : fs::directory_iterator(ndk_root, ec)) {
-              if (ec) {
-                break;
-              }
-              std::error_code dec;
-              if (entry.is_directory(dec) && !dec) {
-                versions.push_back(entry.path());
-              }
-            }
-            if (!versions.empty()) {
-              std::sort(versions.begin(), versions.end());
-              ndk = pathToUtf8(versions.back());
+
+        auto isNumericDotted = [](std::string_view s) noexcept -> bool {
+          if (s.empty() || s.front() == '.' || s.back() == '.') {
+            return false;
+          }
+          bool has_digit = false;
+          for (char ch : s) {
+            if (ch >= '0' && ch <= '9') {
+              has_digit = true;
+            } else if (ch != '.') {
+              return false;
             }
           }
-        }
-        if (!sdk.empty() && !ndk.empty()) {
-          out.push_back({g, "Android SDK / NDK", CheckStatus::Ok, "configured", {"SDK: " + sdk, "NDK: " + ndk}, ""});
-        } else if (!sdk.empty()) {
+          return has_digit;
+        };
+
+        auto findHighestSubdir = [&](const fs::path& root, auto&& pred) -> std::string {
+          std::error_code ec;
+          if (!fs::is_directory(root, ec) || ec) {
+            return {};
+          }
+          std::string best;
+          for (const auto& entry : fs::directory_iterator(root, ec)) {
+            if (!entry.is_directory(ec) || ec) {
+              ec.clear();
+              continue;
+            }
+            const std::string name = pathToUtf8(entry.path().filename());
+            if (!pred(entry.path(), name)) {
+              continue;
+            }
+            if (best.empty() || compareDottedVersion(name, best) > 0) {
+              best = name;
+            }
+          }
+          return best;
+        };
+
+        if (sdk.empty()) {
           out.push_back({g,
-                         "Android SDK / NDK",
-                         CheckStatus::Warn,
-                         "NDK missing",
-                         {"SDK: " + sdk},
-                         "Run `reflet setup --tool android` to install Android NDK."});
-        } else {
-          out.push_back({g,
-                         "Android SDK / NDK",
+                         "Android SDK",
                          CheckStatus::Warn,
                          "not configured",
                          {},
-                         "Optional: install Android SDK & NDK for mobile builds."});
+                         "Optional: install Android SDK & cmdline-tools for mobile builds."});
+        } else {
+          std::vector<std::string> sdk_bullets = {"SDK: " + sdk};
+          // Highest installed platform API (e.g. android-36)
+          int best_api = 0;
+          {
+            std::error_code ec;
+            const fs::path plats = fs::path(sdk) / "platforms";
+            if (fs::is_directory(plats, ec) && !ec) {
+              for (const auto& e : fs::directory_iterator(plats, ec)) {
+                const std::string n = pathToUtf8(e.path().filename());
+                if (n.starts_with("android-")) {
+                  const std::string a = n.substr(8);
+                  if (!a.empty() && std::all_of(a.begin(), a.end(), [](unsigned char c) { return std::isdigit(c); })) {
+                    best_api = std::max(best_api, std::atoi(a.c_str()));
+                  }
+                }
+              }
+            }
+          }
+          if (best_api > 0) {
+            sdk_bullets.push_back("Platform: android-" + std::to_string(best_api));
+          }
+          const std::string best_bt = findHighestSubdir(
+              fs::path(sdk) / "build-tools", [&](const fs::path&, std::string_view n) { return isNumericDotted(n); });
+          if (!best_bt.empty()) {
+            sdk_bullets.push_back("Build-Tools: " + best_bt);
+          }
+          const fs::path sm = fs::path(sdk) / "cmdline-tools" / "latest" / "bin" /
+                              (hostOsName() == "windows" ? "sdkmanager.bat" : "sdkmanager");
+          std::error_code sm_ec;
+          if (fs::is_regular_file(sm, sm_ec) && !sm_ec) {
+            sdk_bullets.push_back("sdkmanager: " + pathToUtf8(sm));
+          }
+
+          if (best_api == 0 || best_bt.empty()) {
+            out.push_back({g, "Android SDK", CheckStatus::Warn, "incomplete", std::move(sdk_bullets),
+                           "Run `reflet setup --tool android` to install missing SDK platform/build-tools."});
+          } else {
+            out.push_back({g, "Android SDK", CheckStatus::Ok, "configured", std::move(sdk_bullets), ""});
+          }
+
+          // Separate check: Android SDK CMake (>= 3.28 required for C++26)
+          const std::string best_cmake = findHighestSubdir(
+              fs::path(sdk) / "cmake", [&](const fs::path&, std::string_view n) { return isNumericDotted(n); });
+          if (best_cmake.empty()) {
+            out.push_back({g,
+                           "Android SDK CMake",
+                           CheckStatus::Warn,
+                           "missing",
+                           {},
+                           "Run `reflet setup --tool android` to install CMake >= 3.28 (required for C++26)."});
+          } else if (compareDottedVersion(best_cmake, "3.28") < 0) {
+            out.push_back({g,
+                           "Android SDK CMake",
+                           CheckStatus::Warn,
+                           best_cmake + " (< 3.28 required for C++26)",
+                           {pathToUtf8(fs::path(sdk) / "cmake" / best_cmake)},
+                           "Run `reflet setup --tool android` to install CMake >= 3.28."});
+          } else {
+            out.push_back({g,
+                           "Android SDK CMake",
+                           CheckStatus::Ok,
+                           best_cmake,
+                           {pathToUtf8(fs::path(sdk) / "cmake" / best_cmake)},
+                           ""});
+          }
+
+          // Separate check: Android NDK
+          std::string ndk = std::string(trimView(getEnvVar("ANDROID_NDK_HOME")));
+          if (ndk.empty()) {
+            ndk = std::string(trimView(getEnvVar("ANDROID_NDK_ROOT")));
+          }
+          std::string ndk_ver;
+          if (ndk.empty()) {
+            ndk_ver = findHighestSubdir(fs::path(sdk) / "ndk", [&](const fs::path& p, std::string_view n) {
+              if (!isNumericDotted(n)) {
+                return false;
+              }
+              std::error_code tec;
+              return fs::is_regular_file(p / "build" / "cmake" / "android.toolchain.cmake", tec) && !tec;
+            });
+            if (!ndk_ver.empty()) {
+              ndk = pathToUtf8(fs::path(sdk) / "ndk" / ndk_ver);
+            }
+          } else {
+            ndk_ver = pathToUtf8(fs::path(ndk).filename());
+          }
+          if (!ndk.empty()) {
+            out.push_back({g, "Android NDK", CheckStatus::Ok, ndk_ver.empty() ? "configured" : ndk_ver, {ndk}, ""});
+          } else {
+            out.push_back({g,
+                           "Android NDK",
+                           CheckStatus::Warn,
+                           "missing",
+                           {},
+                           "Run `reflet setup --tool android` to install Android NDK."});
+          }
         }
+
         if (const auto java = ctx.findTool("java")) {
-          out.push_back({g, "Java (JDK)", CheckStatus::Ok, pathToUtf8(*java), {}, ""});
+          ProcessOptions jopts;
+          jopts.merge_stderr = true;
+          const ProcessResult jres = runProcess({pathToUtf8(*java), "-version"}, jopts);
+          std::string jdk_ver;
+          int jdk_major = 0;
+          if (jres.launched && !jres.stdout_text.empty()) {
+            const std::size_t q1 = jres.stdout_text.find('"');
+            const std::size_t q2 = (q1 == std::string::npos) ? q1 : jres.stdout_text.find('"', q1 + 1);
+            if (q1 != std::string::npos && q2 != std::string::npos && q2 > q1 + 1) {
+              jdk_ver = jres.stdout_text.substr(q1 + 1, q2 - q1 - 1);
+              jdk_major = semverMajor(jdk_ver);
+            }
+          }
+          if (jdk_major > 0 && jdk_major < 17) {
+            out.push_back({g,
+                           "Java (JDK)",
+                           CheckStatus::Warn,
+                           "JDK " + jdk_ver + " (< 17 required by AGP 9)",
+                           {pathToUtf8(*java)},
+                           "Install JDK 17+ (e.g. Temurin 21) for Android Gradle builds."});
+          } else {
+            out.push_back({g,
+                           "Java (JDK)",
+                           CheckStatus::Ok,
+                           jdk_ver.empty() ? "installed" : ("JDK " + jdk_ver),
+                           {pathToUtf8(*java)},
+                           ""});
+          }
         } else {
           out.push_back({g,
                          "Java (JDK)",
                          CheckStatus::Warn,
                          "java not found on PATH",
                          {},
-                         "Optional: needed for Android Gradle builds."});
+                         "Optional: install JDK 17+ for Android Gradle builds."});
         }
         if (const auto gradle = ctx.findTool("gradle")) {
-          out.push_back({g, "Gradle", CheckStatus::Ok, pathToUtf8(*gradle), {}, ""});
+          const std::string gv = findInstalledGradleVersion();
+          out.push_back({g, "Gradle", CheckStatus::Ok, gv.empty() ? "installed" : gv, {pathToUtf8(*gradle)}, ""});
         } else {
           out.push_back({g,
                          "Gradle",
@@ -273,11 +405,27 @@ namespace reflet::cli {
         const auto emcmake = ctx.findTool("emcmake");
         const auto emcc = ctx.findTool("emcc");
         if (emcmake) {
+          std::string em_summary = "ready";
+          if (emcc) {
+            const std::string em_line = probeVersion(*emcc, {"--version"});
+            if (!em_line.empty()) {
+              em_summary = em_line;
+            }
+          }
           std::vector<std::string> b = {"emcmake: " + pathToUtf8(*emcmake)};
           if (emcc) {
             b.push_back("emcc: " + pathToUtf8(*emcc));
           }
-          out.push_back({g, "Emscripten (Web/WASM)", CheckStatus::Ok, "ready", std::move(b), ""});
+          if (const auto host_cmake = ctx.findTool("cmake")) {
+            const std::string cm_line = probeVersion(*host_cmake, {"--version"});
+            const std::size_t sp = cm_line.rfind(' ');
+            const std::string cm_ver = (sp == std::string::npos) ? cm_line : cm_line.substr(sp + 1);
+            if ((compareDottedVersion(cm_ver, "4.2.0") >= 0 && compareDottedVersion(cm_ver, "4.2.5") <= 0) ||
+                (compareDottedVersion(cm_ver, "4.3.0") >= 0 && compareDottedVersion(cm_ver, "4.3.2") <= 0)) {
+              b.push_back("Note: host CMake " + cm_ver + " does not support Emscripten shared libs (static WASM OK)");
+            }
+          }
+          out.push_back({g, "Emscripten (Web/WASM)", CheckStatus::Ok, std::move(em_summary), std::move(b), ""});
         } else {
           out.push_back({g,
                          "Emscripten (Web/WASM)",

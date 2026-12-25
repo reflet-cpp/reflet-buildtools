@@ -1,0 +1,47 @@
+package {{ pkg }}
+
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+
+class MainActivity : Activity(), SurfaceHolder.Callback {
+  companion object {
+    init {
+      System.loadLibrary("{{ lib_name }}")
+    }
+  }
+
+  private external fun nativeOnSurfaceCreated(surface: Surface, width: Int, height: Int)
+  private external fun nativeOnSurfaceChanged(width: Int, height: Int)
+  private external fun nativeOnSurfaceDestroyed()
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    val surfaceView = SurfaceView(this)
+    surfaceView.holder.addCallback(this)
+    setContentView(surfaceView)
+  }
+
+  override fun surfaceCreated(holder: SurfaceHolder) {
+    val f = holder.surfaceFrame
+    nativeOnSurfaceCreated(holder.surface, f.width(), f.height())
+  }
+
+  override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+    nativeOnSurfaceChanged(width, height)
+  }
+
+  override fun surfaceDestroyed(holder: SurfaceHolder) {
+    nativeOnSurfaceDestroyed()
+  }
+
+  fun restartApp() {
+    val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    startActivity(intent)
+    Runtime.getRuntime().exit(0)
+  }
+}

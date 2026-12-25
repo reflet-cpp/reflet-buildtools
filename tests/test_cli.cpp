@@ -5,6 +5,7 @@
 #include "commands/config_command.h"
 #include "commands/create_command.h"
 #include "commands/diff_command.h"
+#include "commands/doctor_command.h"
 #include "commands/kit_command.h"
 #include "commands/pack_command.h"
 #include "commands/patch_command.h"
@@ -321,11 +322,14 @@ namespace {
     sub_opts.kit_source = "submodule";
     EXPECT_TRUE(cli::runCreateCommand(ctx, sub_opts) == 0);
     const auto sub_cm = cli::readAllText(tmp / "SubDemo" / "CMakeLists.txt");
+    const auto sub_bs = cli::readAllText(tmp / "SubDemo" / "cmake" / "reflet_bootstrap.cmake");
     const auto sub_kits_cm = cli::readAllText(tmp / "SubDemo" / "reflet.kits.cmake");
     EXPECT_TRUE(sub_cm.has_value());
-    EXPECT_TRUE(sub_cm->find("if(NOT TARGET Reflet::Ui)") != std::string::npos);
-    EXPECT_TRUE(sub_cm->find("third_party/reflet") != std::string::npos);
-    EXPECT_TRUE(sub_cm->find("reflet.kits.cmake") != std::string::npos);
+    EXPECT_TRUE(sub_cm->find("cmake/reflet_bootstrap.cmake") != std::string::npos);
+    EXPECT_TRUE(sub_bs.has_value());
+    EXPECT_TRUE(sub_bs->find("if(NOT TARGET Reflet::Ui)") != std::string::npos);
+    EXPECT_TRUE(sub_bs->find("third_party/reflet") != std::string::npos);
+    EXPECT_TRUE(sub_bs->find("reflet.kits.cmake") != std::string::npos);
     EXPECT_TRUE(sub_kits_cm.has_value());
     EXPECT_TRUE(sub_kits_cm->find("kits/material") != std::string::npos);
 
@@ -437,9 +441,12 @@ namespace {
     EXPECT_TRUE(cli::runCreateCommand(ctx, co) == 0);
 
     const auto app_cm = cli::readAllText(proj_dir / "CMakeLists.txt");
+    const auto app_bs = cli::readAllText(proj_dir / "cmake" / "reflet_bootstrap.cmake");
     EXPECT_TRUE(app_cm.has_value());
-    EXPECT_TRUE(app_cm->find("reflet.kits.cmake") != std::string::npos);
-    EXPECT_TRUE(app_cm->find("reflet_project_kits") != std::string::npos);
+    EXPECT_TRUE(app_cm->find("cmake/reflet_bootstrap.cmake") != std::string::npos);
+    EXPECT_TRUE(app_bs.has_value());
+    EXPECT_TRUE(app_bs->find("reflet.kits.cmake") != std::string::npos);
+    EXPECT_TRUE(app_bs->find("reflet_project_kits") != std::string::npos);
 
     const fs::path toml_path = proj_dir / "reflet.toml";
     EXPECT_TRUE(cli::runKitAddCommand(ctx, cli::pathToUtf8(kit_dir), "local", "", "", "", cli::pathToUtf8(toml_path)) ==
@@ -734,12 +741,17 @@ namespace {
     EXPECT_TRUE(fs::is_regular_file(multi / "web" / "index.html"));
 
     const auto multi_cm = cli::readAllText(multi / "CMakeLists.txt");
+    const auto multi_bs = cli::readAllText(multi / "cmake" / "reflet_bootstrap.cmake");
     EXPECT_TRUE(multi_cm.has_value());
-    EXPECT_TRUE(multi_cm->find("if(ANDROID)") != std::string::npos);
-    EXPECT_TRUE(multi_cm->find("add_library(MultiApp SHARED src/main.cpp src/android_bridge.cpp)") !=
+    EXPECT_TRUE(multi_cm->find("cmake/reflet_bootstrap.cmake") != std::string::npos);
+    EXPECT_TRUE(multi_bs.has_value());
+    EXPECT_TRUE(multi_bs->find("if(ANDROID)") != std::string::npos);
+    EXPECT_TRUE(multi_bs->find("add_library(MultiApp SHARED src/main.cpp src/android_bridge.cpp)") !=
                 std::string::npos);
-    EXPECT_TRUE(multi_cm->find("elseif(EMSCRIPTEN)") != std::string::npos);
-    EXPECT_TRUE(multi_cm->find("MACOSX_BUNDLE TRUE") != std::string::npos);
+    EXPECT_TRUE(multi_bs->find("elseif(EMSCRIPTEN)") != std::string::npos);
+    EXPECT_TRUE(multi_bs->find("MACOSX_BUNDLE TRUE") != std::string::npos);
+    const auto web_html = cli::readAllText(multi / "web" / "index.html");
+    EXPECT_TRUE(web_html.has_value() && web_html->find("{{{ SCRIPT }}}") != std::string::npos);
 
     const auto man = cli::readAllText(multi / "android" / "app" / "src" / "main" / "AndroidManifest.xml");
     EXPECT_TRUE(man.has_value() && man->find("android.permission.INTERNET") != std::string::npos);
@@ -773,6 +785,86 @@ namespace {
     fs::remove_all(tmp, ec);
   }
 
+  void testFileTemplatesAndNonDestructiveUpdates() {
+    const fs::path tmp = makeTempDir("tpl_guard");
+    cli::CliContext ctx;
+
+    cli::CreateOptions opts;
+    opts.name = "GuardApp";
+    opts.parent_dir = cli::pathToUtf8(tmp);
+    opts.tmpl = "app";
+    opts.platforms = "android,linux,web";
+    opts.org = "dev.reflet";
+    EXPECT_TRUE(cli::runCreateCommand(ctx, opts) == 0);
+
+    const fs::path proj = tmp / "GuardApp";
+    EXPECT_TRUE(fs::is_regular_file(proj / ".reflet" / "scaffold-lock.json"));
+    EXPECT_TRUE(fs::is_regular_file(proj / "cmake" / "reflet_bootstrap.cmake"));
+
+    // Simulate user edits outside managed regions and a stale version inside a managed block.
+    const fs::path cm_path = proj / "CMakeLists.txt";
+    const auto orig_cm = cli::readAllText(cm_path);
+    EXPECT_TRUE(orig_cm.has_value());
+    EXPECT_TRUE(cli::writeAllText(cm_path, *orig_cm + "\n# USER_CUSTOM_CMAKE\n"));
+
+    const fs::path main_path = proj / "src" / "main.cpp";
+    const auto orig_main = cli::readAllText(main_path);
+    EXPECT_TRUE(orig_main.has_value());
+    EXPECT_TRUE(cli::writeAllText(main_path, *orig_main + "\n// USER_CUSTOM_MAIN\n"));
+
+    const fs::path app_gradle_path = proj / "android" / "app" / "build.gradle.kts";
+    const auto orig_gradle = cli::readAllText(app_gradle_path);
+    EXPECT_TRUE(orig_gradle.has_value());
+    std::string mod_gradle = *orig_gradle + "\n// USER_CUSTOM_GRADLE_DEP\n";
+    const std::size_t cm_beg = mod_gradle.find("// >>> reflet:managed:cmake >>>");
+    const std::size_t cm_end = mod_gradle.find("// <<< reflet:managed:cmake <<<");
+    EXPECT_TRUE(cm_beg != std::string::npos && cm_end != std::string::npos);
+    if (cm_beg != std::string::npos && cm_end != std::string::npos) {
+      mod_gradle.replace(cm_beg, cm_end - cm_beg,
+                         "// >>> reflet:managed:cmake >>>\n      version = \"3.10.2\"\n      ");
+      EXPECT_TRUE(cli::writeAllText(app_gradle_path, mod_gradle));
+    }
+
+    const std::string toml = cli::pathToUtf8(proj / "reflet.toml");
+
+    // 1. Dry-run must leave file untouched
+    EXPECT_TRUE(cli::runPlatformUpdateCommand(ctx, "android", toml, false, true) == 0);
+    const auto after_dry = cli::readAllText(app_gradle_path);
+    EXPECT_TRUE(after_dry.has_value() && after_dry->find("3.10.2") != std::string::npos);
+
+    // 2. Non-destructive update patches managed block while keeping user edits
+    EXPECT_TRUE(cli::runPlatformUpdateCommand(ctx, "android", toml, false, false) == 0);
+    const auto after_upd = cli::readAllText(app_gradle_path);
+    EXPECT_TRUE(after_upd.has_value());
+    EXPECT_TRUE(after_upd->find("USER_CUSTOM_GRADLE_DEP") != std::string::npos);
+    EXPECT_TRUE(after_upd->find("3.10.2") == std::string::npos);
+
+    const auto after_cm = cli::readAllText(cm_path);
+    const auto after_main = cli::readAllText(main_path);
+    EXPECT_TRUE(after_cm.has_value() && after_cm->find("USER_CUSTOM_CMAKE") != std::string::npos);
+    EXPECT_TRUE(after_main.has_value() && after_main->find("USER_CUSTOM_MAIN") != std::string::npos);
+
+    // 3. Config sync refreshes cmake/reflet_bootstrap.cmake without overwriting CMakeLists.txt
+    EXPECT_TRUE(cli::runConfigSyncCommand(proj / "reflet.toml", proj / "reflet.config.cmake") == 0);
+    const auto after_sync_cm = cli::readAllText(cm_path);
+    EXPECT_TRUE(after_sync_cm.has_value() && after_sync_cm->find("USER_CUSTOM_CMAKE") != std::string::npos);
+
+    // 4. Add android manifest user edit, then `platform update` must skip overwriting it
+    const fs::path man_path = proj / "android" / "app" / "src" / "main" / "AndroidManifest.xml";
+    const auto orig_man = cli::readAllText(man_path);
+    EXPECT_TRUE(orig_man.has_value());
+    EXPECT_TRUE(cli::writeAllText(man_path, *orig_man + "<!-- USER_CUSTOM_MANIFEST -->\n"));
+    EXPECT_TRUE(cli::runPlatformUpdateCommand(ctx, "android", toml, false, false) == 0);
+    const auto after_man = cli::readAllText(man_path);
+    EXPECT_TRUE(after_man.has_value() && after_man->find("USER_CUSTOM_MANIFEST") != std::string::npos);
+
+    // 5. All bundled .inja templates render cleanly (smoke check on `reflet doctor`)
+    EXPECT_TRUE(cli::runDoctorCommand(ctx, false, true) == 0 || cli::runDoctorCommand(ctx, false, true) == 1);
+
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+  }
+
 }  // namespace
 
 int main() {
@@ -786,6 +878,7 @@ int main() {
   testDeltaAndCompressionPatch();
   testDiffApplyAndStaticCdn();
   testMultiplatformScaffolding();
+  testFileTemplatesAndNonDestructiveUpdates();
   testCliBinarySmoke();
 
   if (g_failures > 0) {

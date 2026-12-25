@@ -1,15 +1,17 @@
 #include "commands/platform_command.h"
 
-#include "base/cli_context.h"
 #include "commands/platform_scaffold.h"
 #include "github/toolchain_versions.h"
 #include "platform/paths.h"
+#include "templates/scaffold_guard.h"
 
 #include <algorithm>
 #include <cstdio>
 #include <filesystem>
+#include <sstream>
 #include <string>
 #include <system_error>
+#include <toml++/toml.hpp>
 #include <vector>
 
 namespace reflet::cli {
@@ -18,60 +20,62 @@ namespace reflet::cli {
 
     namespace fs = std::filesystem;
 
-    std::string formatTomlStringArray(const std::vector<std::string>& items) {
-      std::string out = "[";
-      for (std::size_t i = 0; i < items.size(); ++i) {
-        if (i > 0) {
-          out += ", ";
-        }
-        out += "\"" + items[i] + "\"";
-      }
-      out += "]";
-      return out;
-    }
-
-    bool updateTomlPlatforms(const fs::path& toml_path,
-                             const std::vector<std::string>& platforms,
-                             std::string& err_out) {
-      const auto text_opt = readAllText(toml_path);
-      if (!text_opt) {
-        err_out = "Failed to read " + pathToUtf8(toml_path);
-        return false;
-      }
-      std::string text = *text_opt;
-      const std::string line = "platforms = " + formatTomlStringArray(platforms);
-      const std::size_t proj_hdr = text.find("[project]");
-      if (proj_hdr == std::string::npos) {
-        err_out = "Missing [project] section in " + pathToUtf8(toml_path);
-        return false;
-      }
-      const std::size_t next_sec = text.find("\n[", proj_hdr + 9u);
-      const std::size_t key_pos = text.find("\nplatforms", proj_hdr);
-      if (key_pos != std::string::npos && (next_sec == std::string::npos || key_pos < next_sec)) {
-        const std::size_t eol = text.find('\n', key_pos + 1u);
-        const std::size_t end = (eol == std::string::npos) ? text.size() : eol;
-        text.replace(key_pos + 1u, end - (key_pos + 1u), line);
-      } else {
-        const std::size_t insert_at = (next_sec == std::string::npos) ? text.size() : next_sec;
-        text.insert(insert_at, (insert_at > 0 && text[insert_at - 1u] != '\n' ? "\n" : "") + line + "\n");
-      }
-      if (!writeAllText(toml_path, text)) {
-        err_out = "Failed to write " + pathToUtf8(toml_path);
-        return false;
-      }
-      return true;
-    }
-
     std::vector<std::string> readEnabledPlatforms(const toml::table& doc) {
       std::vector<std::string> out;
       if (const auto* arr = doc.at_path("project.platforms").as_array()) {
         for (const auto& elem : *arr) {
-          if (auto s = elem.value<std::string>(); s && !s->empty()) {
+          if (auto s = elem.value<std::string>()) {
             out.push_back(toLowerAscii(*s));
           }
         }
       }
       return out;
+    }
+
+    bool updateTomlPlatforms(const fs::path& path, const std::vector<std::string>& platforms, std::string& err_out) {
+      toml::table doc;
+      if (!loadTomlFile(path, doc, err_out)) {
+        return false;
+      }
+      toml::array arr;
+      for (const auto& p : platforms) {
+        arr.push_back(p);
+      }
+      if (!doc.contains("project")) {
+        doc.insert("project", toml::table{});
+      }
+      if (auto* proj = doc["project"].as_table()) {
+        proj->insert_or_assign("platforms", std::move(arr));
+      }
+      std::ostringstream oss;
+      oss << doc << "\n";
+      if (!writeAllText(path, oss.str())) {
+        err_out = "Failed to write " + pathToUtf8(path);
+        return false;
+      }
+      return true;
+    }
+
+    void populateAndroidOptions(const CliContext& ctx,
+                                const toml::table& doc,
+                                bool force_refresh,
+                                PlatformScaffoldOptions& sopts,
+                                AndroidToolchainVersions& tv_out) {
+      tv_out = resolveAndroidToolchainVersions(ctx, force_refresh);
+      sopts.gradle_version = doc.at_path("android.gradle_version").value_or(tv_out.gradle_version);
+      sopts.gradle_download_url = tv_out.gradle_download_url;
+      if (sopts.gradle_version != tv_out.gradle_version || sopts.gradle_download_url.empty()) {
+        ToolchainCatalog cat;
+        if (loadToolchainCatalog(ctx, cat, false) && !cat.gradle_dist_template.empty()) {
+          sopts.gradle_download_url = cat.gradle_dist_template;
+          const std::string token = "{version}";
+          if (const std::size_t pos = sopts.gradle_download_url.find(token); pos != std::string::npos) {
+            sopts.gradle_download_url.replace(pos, token.size(), sopts.gradle_version);
+          }
+        }
+      }
+      sopts.agp_version = doc.at_path("android.agp_version").value_or(tv_out.agp_version);
+      sopts.kotlin_version = doc.at_path("android.kotlin_version").value_or(tv_out.kotlin_version);
     }
 
   }  // namespace
@@ -91,7 +95,7 @@ namespace reflet::cli {
       const bool on = std::find(enabled.begin(), enabled.end(), p) != enabled.end();
       std::error_code ec;
       const bool has_dir = fs::is_directory(proj_dir / p, ec) && !ec;
-      std::printf("  %-10s enabled=%-3s folder=%s\n", p, on ? "yes" : "no", has_dir ? "present" : "missing");
+      std::printf("  [%c] %-8s %s\n", on ? 'x' : ' ', p, has_dir ? "(folder present)" : "(no folder)");
     }
     return 0;
   }
@@ -104,42 +108,31 @@ namespace reflet::cli {
       std::fprintf(stderr, "ERROR: %s\n", err.c_str());
       return 1;
     }
-
     std::vector<std::string> requested;
     if (!parsePlatformList(platform_spec, requested, err)) {
       std::fprintf(stderr, "ERROR: %s\n", err.c_str());
       return 1;
     }
 
-    const AndroidToolchainVersions tv = (std::find(requested.begin(), requested.end(), "android") != requested.end())
-                                            ? resolveAndroidToolchainVersions(ctx, false)
-                                            : AndroidToolchainVersions{};
-
     PlatformScaffoldOptions sopts;
     sopts.name = doc.at_path("project.name").value_or(std::string("app"));
     sopts.org = doc.at_path("project.org").value_or(std::string("com.example"));
     sopts.ota = doc.at_path("patch.enabled").value_or(false);
-    sopts.gradle_version = doc.at_path("android.gradle_version").value_or(tv.gradle_version);
-    sopts.gradle_download_url = tv.gradle_download_url;
-    if (sopts.gradle_version != tv.gradle_version || sopts.gradle_download_url.empty()) {
-      ToolchainCatalog cat;
-      if (loadToolchainCatalog(ctx, cat, false) && !cat.gradle_dist_template.empty()) {
-        sopts.gradle_download_url = cat.gradle_dist_template;
-        const std::string token = "{version}";
-        if (const std::size_t pos = sopts.gradle_download_url.find(token); pos != std::string::npos) {
-          sopts.gradle_download_url.replace(pos, token.size(), sopts.gradle_version);
-        }
-      }
+    AndroidToolchainVersions tv;
+    if (std::find(requested.begin(), requested.end(), "android") != requested.end()) {
+      populateAndroidOptions(ctx, doc, false, sopts, tv);
     }
-    sopts.agp_version = doc.at_path("android.agp_version").value_or(tv.agp_version);
-    sopts.kotlin_version = doc.at_path("android.kotlin_version").value_or(tv.kotlin_version);
 
     const fs::path proj_dir = toml_path.parent_path().empty() ? fs::path(".") : toml_path.parent_path();
     auto enabled = readEnabledPlatforms(doc);
-    std::vector<std::string> created;
+
+    ScaffoldLock lock;
+    lock.load(proj_dir);
+    ScaffoldWriteOptions wopts;
+    ScaffoldReport report;
 
     for (const auto& p : requested) {
-      if (!scaffoldPlatform(proj_dir, p, sopts, created, err)) {
+      if (!scaffoldPlatform(proj_dir, p, sopts, lock, wopts, report, err)) {
         std::fprintf(stderr, "ERROR: %s\n", err.c_str());
         return 1;
       }
@@ -148,11 +141,13 @@ namespace reflet::cli {
       }
     }
 
-    if (!updateTomlPlatforms(toml_path, enabled, err)) {
+    if (!lock.save(proj_dir, err) || !updateTomlPlatforms(toml_path, enabled, err)) {
       std::fprintf(stderr, "ERROR: %s\n", err.c_str());
       return 1;
     }
-    std::printf("Added platform(s): %s (%zu file(s) written)\n", std::string(platform_spec).c_str(), created.size());
+    std::printf("Added platform(s): %s (%zu created, %zu skipped)\n", std::string(platform_spec).c_str(),
+                report.created.size(), report.skipped.size());
+    report.printSummary();
     return 0;
   }
 
@@ -186,7 +181,11 @@ namespace reflet::cli {
     return 0;
   }
 
-  int runPlatformUpdateCommand(const CliContext& ctx, std::string_view platform_spec, std::string_view toml_file) {
+  int runPlatformUpdateCommand(const CliContext& ctx,
+                               std::string_view platform_spec,
+                               std::string_view toml_file,
+                               bool force,
+                               bool dry_run) {
     const fs::path toml_path(toml_file);
     toml::table doc;
     std::string err;
@@ -199,37 +198,43 @@ namespace reflet::cli {
       std::fprintf(stderr, "ERROR: %s\n", err.c_str());
       return 1;
     }
-    const AndroidToolchainVersions tv = resolveAndroidToolchainVersions(ctx, true);
+
     PlatformScaffoldOptions sopts;
     sopts.name = doc.at_path("project.name").value_or(std::string("app"));
     sopts.org = doc.at_path("project.org").value_or(std::string("com.example"));
     sopts.ota = doc.at_path("patch.enabled").value_or(false);
-    sopts.gradle_version = doc.at_path("android.gradle_version").value_or(tv.gradle_version);
-    sopts.gradle_download_url = tv.gradle_download_url;
-    if (sopts.gradle_version != tv.gradle_version || sopts.gradle_download_url.empty()) {
-      ToolchainCatalog cat;
-      if (loadToolchainCatalog(ctx, cat, false) && !cat.gradle_dist_template.empty()) {
-        sopts.gradle_download_url = cat.gradle_dist_template;
-        const std::string token = "{version}";
-        if (const std::size_t pos = sopts.gradle_download_url.find(token); pos != std::string::npos) {
-          sopts.gradle_download_url.replace(pos, token.size(), sopts.gradle_version);
-        }
-      }
+    AndroidToolchainVersions tv;
+    if (std::find(requested.begin(), requested.end(), "android") != requested.end()) {
+      populateAndroidOptions(ctx, doc, true, sopts, tv);
     }
-    sopts.agp_version = doc.at_path("android.agp_version").value_or(tv.agp_version);
-    sopts.kotlin_version = doc.at_path("android.kotlin_version").value_or(tv.kotlin_version);
 
     const fs::path proj_dir = toml_path.parent_path().empty() ? fs::path(".") : toml_path.parent_path();
-    std::vector<std::string> updated;
+    ScaffoldLock lock;
+    lock.load(proj_dir);
+    ScaffoldWriteOptions wopts;
+    wopts.is_update = true;
+    wopts.force = force;
+    wopts.dry_run = dry_run;
+    ScaffoldReport report;
+
     for (const auto& p : requested) {
-      if (!scaffoldPlatform(proj_dir, p, sopts, updated, err)) {
+      if (!scaffoldPlatform(proj_dir, p, sopts, lock, wopts, report, err)) {
         std::fprintf(stderr, "ERROR: %s\n", err.c_str());
         return 1;
       }
     }
-    std::printf("Updated platform(s): %s (gradle=%s, agp=%s, kotlin=%s, source=%s)\n",
-                std::string(platform_spec).c_str(), sopts.gradle_version.c_str(), sopts.agp_version.c_str(),
-                sopts.kotlin_version.c_str(), tv.source.c_str());
+    if (!dry_run && !lock.save(proj_dir, err)) {
+      std::fprintf(stderr, "ERROR: %s\n", err.c_str());
+      return 1;
+    }
+
+    std::printf("%s platform(s): %s (gradle=%s, agp=%s, kotlin=%s, source=%s)\n",
+                dry_run ? "Dry-run update" : "Updated", std::string(platform_spec).c_str(),
+                sopts.gradle_version.c_str(), sopts.agp_version.c_str(), sopts.kotlin_version.c_str(),
+                tv.source.c_str());
+    std::printf("  Summary: %zu created, %zu patched, %zu updated, %zu unchanged, %zu skipped\n", report.created.size(),
+                report.patched.size(), report.updated.size(), report.unchanged.size(), report.skipped.size());
+    report.printSummary();
     return 0;
   }
 

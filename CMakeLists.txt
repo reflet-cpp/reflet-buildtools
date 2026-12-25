@@ -98,14 +98,33 @@ else()
   endif()
 endif()
 
+# Embed all `.inja` templates into a single header using pure CMake (zero Python).
+file(GLOB_RECURSE REFLET_CLI_TEMPLATE_FILES CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/templates/*.inja"
+)
+set(_REFLET_EMBEDDED_TEMPLATES_HEADER "${CMAKE_BINARY_DIR}/generated/embedded_templates.h")
+add_custom_command(
+  OUTPUT "${_REFLET_EMBEDDED_TEMPLATES_HEADER}"
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTEMPLATES_DIR=${CMAKE_CURRENT_SOURCE_DIR}/templates"
+    "-DOUTPUT_FILE=${_REFLET_EMBEDDED_TEMPLATES_HEADER}"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedTemplates.cmake"
+  DEPENDS ${REFLET_CLI_TEMPLATE_FILES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedTemplates.cmake"
+  COMMENT "Embedding Reflet CLI templates"
+  VERBATIM
+)
+
 # Reusable static library containing all CLI base/ota/platform/github/assets/commands logic
 add_library(reflet_cli_base STATIC
+  "${_REFLET_EMBEDDED_TEMPLATES_HEADER}"
   src/base/cli_context.cpp
   src/base/hex.cpp
   src/ota/patch_format.cpp
   src/platform/paths.cpp
   src/platform/process.cpp
   src/platform/terminal.cpp
+  src/templates/scaffold_guard.cpp
+  src/templates/template_engine.cpp
   src/github/auth.cpp
   src/github/kit_manifest.cpp
   src/github/publish_client.cpp
@@ -152,6 +171,8 @@ endif()
 target_include_directories(reflet_cli_base
   PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
+  PRIVATE
+    "${CMAKE_BINARY_DIR}/generated"
 )
 
 # Treat vendored third-party headers as SYSTEM to keep project warnings strict & clean.
@@ -160,6 +181,7 @@ target_include_directories(reflet_cli_base SYSTEM
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/nlohmann_json/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/tomlplusplus/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cli11/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/inja/include"
 )
 
 if(MSVC)

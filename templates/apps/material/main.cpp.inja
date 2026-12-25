@@ -1,0 +1,41 @@
+#if !defined(__ANDROID__)
+#include <reflet_graphics/rendering/resources/shader.h>
+#include <reflet_kits/material/material_kit.h>
+#include <reflet_windowing/base/native_window.h>
+
+#include <cstdio>
+
+int main() {
+  using namespace reflet;
+  using namespace reflet::kit::material;
+
+  NativeWindow window;
+  if (!window.open("{{ project_name }}", 960, 640, GraphicsApi::Auto)) {
+    std::fprintf(stderr, "Failed to open window.\n");
+    return 1;
+  }
+
+  ShaderCache shaders;
+  FontAtlas atlas;
+  Canvas canvas;
+  if (!shaders.initialize() || !atlas.initializeDefault() ||
+      !canvas.initialize(static_cast<uint16_t>(window.width()),
+                         static_cast<uint16_t>(window.height()), &shaders, &atlas)) {
+    std::fprintf(stderr, "Failed to initialize Reflet.\n");
+    return 1;
+  }
+
+  const auto& scheme = {{ material_scheme }};
+  while (window.isRunning()) {
+    window.pollEvents();
+    canvas.beginFrame(0, static_cast<uint16_t>(window.width()),
+                      static_cast<uint16_t>(window.height()));
+    canvas.color(scheme.background)
+        .roundedRect(Bounds(0.f, 0.f, static_cast<float>(window.width()),
+                            static_cast<float>(window.height())), 0.f);
+    canvas.endFrame();
+    bgfx::frame();
+  }
+  return 0;
+}
+#endif

@@ -1,10 +1,11 @@
 #pragma once
 
 /// @file create_command.h
-/// @brief `reflet create <name>` — scaffolds a new Reflet application project.
+/// @brief `reflet create <name>` — scaffolds a new Reflet application project from `.inja` templates.
 
 #include "base/cli_context.h"
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -28,5 +29,10 @@ namespace reflet::cli {
   };
 
   [[nodiscard]] int runCreateCommand(const CliContext& ctx, const CreateOptions& opts);
+
+  /// @brief Regenerates `cmake/reflet_bootstrap.cmake` from `reflet.toml` without touching user `CMakeLists.txt`.
+  [[nodiscard]] bool syncBootstrapCmakeFromToml(const CliContext& ctx,
+                                                const std::filesystem::path& toml_path,
+                                                std::string& err_out);
 
 }  // namespace reflet::cli

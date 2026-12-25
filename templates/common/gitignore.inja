@@ -1,0 +1,10 @@
+build/
+CMake/build/
+*.fpak
+*.rpatch
+.reflet_assets.lock.json
+android/.gradle/
+android/app/.cxx/
+android/app/build/
+android/build/
+android/local.properties

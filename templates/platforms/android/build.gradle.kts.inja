@@ -1,0 +1,8 @@
+plugins {
+  // >>> reflet:managed:plugins >>>
+  id("com.android.application") version "{{ agp_version }}" apply false
+{% if not agp_builtin_kotlin %}
+  id("org.jetbrains.kotlin.android") version "{{ kotlin_version }}" apply false
+{% endif %}
+  // <<< reflet:managed:plugins <<<
+}

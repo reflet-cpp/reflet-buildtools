@@ -1,6 +1,7 @@
 #include "commands/config_command.h"
 
 #include "base/cli_context.h"
+#include "commands/create_command.h"
 #include "github/kit_manifest.h"
 #include "platform/paths.h"
 
@@ -266,6 +267,19 @@ namespace reflet::cli {
     if (!syncKitsCmakeFile(ctx, toml_path, kits_out, err)) {
       std::fprintf(stderr, "ERROR: %s\n", err.c_str());
       return 1;
+    }
+    const std::filesystem::path base_dir =
+        out_path.parent_path().empty() ? toml_path.parent_path() : out_path.parent_path();
+    const std::filesystem::path bootstrap_path = base_dir / "cmake" / "reflet_bootstrap.cmake";
+    std::error_code ec;
+    if (std::filesystem::is_regular_file(bootstrap_path, ec) && !ec) {
+      if (!syncBootstrapCmakeFromToml(ctx, toml_path, err)) {
+        std::fprintf(stderr, "ERROR: %s\n", err.c_str());
+        return 1;
+      }
+      std::printf("Generated %s, %s, and %s from %s\n", pathToUtf8(out_path).c_str(), pathToUtf8(kits_out).c_str(),
+                  pathToUtf8(bootstrap_path).c_str(), pathToUtf8(toml_path).c_str());
+      return 0;
     }
     std::printf("Generated %s and %s from %s\n", pathToUtf8(out_path).c_str(), pathToUtf8(kits_out).c_str(),
                 pathToUtf8(toml_path).c_str());

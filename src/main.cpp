@@ -119,6 +119,8 @@ int main(int argc, char** argv) {
   struct PlatformArgs {
     std::string spec;
     bool delete_files{false};
+    bool force{false};
+    bool dry_run{false};
     std::string file{"reflet.toml"};
   } platform_args;
 
@@ -555,11 +557,15 @@ int main(int argc, char** argv) {
     padd->callback(
         [&]() { exit_code = reflet::cli::runPlatformAddCommand(ctx, platform_args.spec, platform_args.file); });
 
-    auto* pupd = plat->add_subcommand("update", "Refresh platform configs with latest Gradle/AGP/Kotlin versions");
+    auto* pupd = plat->add_subcommand("update", "Non-destructively update platform managed regions & versions");
     pupd->add_option("platform", platform_args.spec, "android | macos | windows | linux | web | all")->required();
     pupd->add_option("--file", platform_args.file, "Path to reflet.toml");
-    pupd->callback(
-        [&]() { exit_code = reflet::cli::runPlatformUpdateCommand(ctx, platform_args.spec, platform_args.file); });
+    pupd->add_flag("--force", platform_args.force, "Overwrite user-modified scaffold files");
+    pupd->add_flag("--dry-run", platform_args.dry_run, "Show planned changes without writing files");
+    pupd->callback([&]() {
+      exit_code = reflet::cli::runPlatformUpdateCommand(ctx, platform_args.spec, platform_args.file,
+                                                        platform_args.force, platform_args.dry_run);
+    });
 
     auto* prm = plat->add_subcommand("remove", "Disable a platform in reflet.toml");
     prm->add_option("platform", platform_args.spec, "android | macos | windows | linux | web")->required();

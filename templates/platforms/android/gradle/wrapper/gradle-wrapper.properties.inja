@@ -1,0 +1,9 @@
+distributionBase=GRADLE_USER_HOME
+distributionPath=wrapper/dists
+# >>> reflet:managed:distribution >>>
+distributionUrl={{ gradle_dist_url_escaped }}
+# <<< reflet:managed:distribution <<<
+networkTimeout=10000
+validateDistributionUrl=true
+zipStoreBase=GRADLE_USER_HOME
+zipStorePath=wrapper/dists

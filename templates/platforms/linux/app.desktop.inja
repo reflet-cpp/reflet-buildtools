@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name={{ project_name }}
+Exec={{ project_name }}
+Terminal=false
+Categories=Graphics;Utility;

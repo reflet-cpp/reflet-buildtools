@@ -1,0 +1,57 @@
+plugins {
+  // >>> reflet:managed:plugins >>>
+  id("com.android.application")
+{% if not agp_builtin_kotlin %}
+  id("org.jetbrains.kotlin.android")
+{% endif %}
+  // <<< reflet:managed:plugins <<<
+}
+
+android {
+  namespace = "{{ pkg }}"
+  // >>> reflet:managed:sdk >>>
+  compileSdk = {{ compile_sdk }}
+{% if ndk_version != "" %}
+  ndkVersion = "{{ ndk_version }}"
+{% endif %}
+  // <<< reflet:managed:sdk <<<
+
+  defaultConfig {
+    applicationId = "{{ pkg }}"
+    minSdk = 24
+    // >>> reflet:managed:target_sdk >>>
+    targetSdk = {{ target_sdk }}
+    // <<< reflet:managed:target_sdk <<<
+    versionCode = 1
+    versionName = "0.1.0"
+    ndk {
+      abiFilters += listOf("arm64-v8a")
+    }
+    externalNativeBuild {
+      cmake {
+        arguments += listOf("-DANDROID_STL=c++_shared")
+      }
+    }
+  }
+
+  externalNativeBuild {
+    cmake {
+      path = file("../../CMakeLists.txt")
+      // >>> reflet:managed:cmake >>>
+{% if cmake_version != "" %}
+      version = "{{ cmake_version }}"
+{% endif %}
+      // <<< reflet:managed:cmake <<<
+    }
+  }
+
+  compileOptions {
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+  }
+{% if not agp_builtin_kotlin %}
+  kotlinOptions {
+    jvmTarget = "17"
+  }
+{% endif %}
+}

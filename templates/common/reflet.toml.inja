@@ -1,0 +1,64 @@
+[project]
+name = "{{ project_name }}"
+version = "0.1.0"
+template = "{{ tmpl }}"
+org = "{{ org }}"
+platforms = [{% for p in platforms %}{% if not loop.is_first %}, {% endif %}"{{ p }}"{% endfor %}]
+
+[engine]
+standard = "26"
+backend = ["ALL"]
+strip_unused = true
+traceql = {{ traceql }}
+{% if tmpl == "embedded" %}
+shader_tiers = "BASELINE"
+blur_quality = "FAST"
+{% endif %}
+
+[kits]
+source = "{{ kit_source }}"
+enabled = [{% if length(kits) == 0 %}"NONE"{% else %}{% for k in kits %}{% if not loop.is_first %}, {% endif %}"{{ k }}"{% endfor %}{% endif %}]
+{% if has_material %}
+
+[material]
+default_kit = "{{ material_default_kit }}"
+fonts = "GoogleSansFlex"
+icons_style = "Rounded"
+{% endif %}
+
+[assets]
+mode = "{{ assets_mode }}"
+clean_stale = true
+default_fonts = {{ default_fonts }}
+system_fonts = false
+{% if assets_mode == "fpak" %}
+
+[assets.fpak]
+output = "${CMAKE_BINARY_DIR}/bin/{{ project_name }}.fpak"
+assets = ["assets"]
+preserve_dirs = true
+{% else if assets_mode == "embedded" %}
+extra_assets = ["assets"]
+{% else %}
+extra_fonts = ["assets"]
+{% endif %}
+{% if strip_fonts %}
+
+[assets.strip]
+scan_dirs = ["src"]
+unicode_ranges = "U+0020-007E"
+extra_icons = []
+
+[assets.msdf]
+quality = "balanced"
+atlas_size = 1024
+charset = "U+0020-007E"
+{% endif %}
+{% if ota %}
+
+[patch]
+enabled = true
+min_engine_abi = 1
+slot_dir = "patches"
+platforms = ["linux", "windows", "android"]
+{% endif %}

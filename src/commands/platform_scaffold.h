@@ -1,7 +1,9 @@
 #pragma once
 
 /// @file platform_scaffold.h
-/// @brief Multiplatform project scaffolding helpers (`android`, `macos`, `windows`, `linux`, `web`).
+/// @brief Template-driven multiplatform project scaffolding (`android`, `macos`, `windows`, `linux`, `web`).
+
+#include "templates/scaffold_guard.h"
 
 #include <filesystem>
 #include <string>
@@ -29,11 +31,13 @@ namespace reflet::cli {
   /// @brief Normalizes a project name into a lowercase identifier slug (`[a-z0-9_]`).
   [[nodiscard]] std::string projectSlug(std::string_view name);
 
-  /// @brief Generates platform folder files for a single platform (`android`, `macos`, `windows`, `linux`, `web`).
+  /// @brief Generates or non-destructively updates platform folder files using `.inja` templates and `ScaffoldLock`.
   [[nodiscard]] bool scaffoldPlatform(const std::filesystem::path& project_dir,
                                       std::string_view platform,
                                       const PlatformScaffoldOptions& opts,
-                                      std::vector<std::string>& created_files_out,
+                                      ScaffoldLock& lock,
+                                      const ScaffoldWriteOptions& write_opts,
+                                      ScaffoldReport& report,
                                       std::string& err_out);
 
   /// @brief Removes the platform directory (and `src/android_bridge.cpp` for `android`).

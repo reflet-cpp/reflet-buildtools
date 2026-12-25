@@ -1,0 +1,10 @@
+cmake_minimum_required(VERSION 3.22)
+project({{ project_name }} LANGUAGES CXX)
+
+# Reflet engine, kits, and platform target setup (auto-synced via `reflet config sync`).
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/reflet_bootstrap.cmake")
+
+# ---------------------------------------------------------------------------
+# Add your own sources, dependencies, and link libraries below.
+# Reflet CLI will never overwrite this file.
+# ---------------------------------------------------------------------------
