@@ -7,3 +7,12 @@
 [submodule "third_party/reflet-ota"]
 	path = third_party/reflet-ota
 	url = https://github.com/reflet-cpp/reflet-ota.git
+[submodule "third_party/cli11"]
+	path = third_party/cli11
+	url = https://github.com/CLIUtils/CLI11.git
+[submodule "third_party/nlohmann_json"]
+	path = third_party/nlohmann_json
+	url = https://github.com/nlohmann/json.git
+[submodule "third_party/tomlplusplus"]
+	path = third_party/tomlplusplus
+	url = https://github.com/marzer/tomlplusplus.git

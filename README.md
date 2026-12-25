@@ -2,31 +2,9 @@
 
 [![CI](https://github.com/reflet-cpp/reflet-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/reflet-cpp/reflet-cli/actions/workflows/ci.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/reflet-cpp/reflet-cli/badge)](https://scorecard.dev/viewer/?uri=github.com/reflet-cpp/reflet-cli) [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
-Standalone C++23 toolchain for creating, configuring, packaging, subsetting, and OTA-patching **Reflet** applications. Zero Python required, zero GPU/bgfx dependencies, and cross-platform (Linux, Windows, macOS).
+Cross-platform C++23 CLI for creating, configuring, packaging, subsetting, and OTA-patching **Reflet** applications on Linux, Windows, and macOS.
 
-## Architecture
-
-- Shared pure format libraries (4-tier cascade: explicit override → `third_party/<name>` submodule → sibling `../<name>` → `find_package` / `FetchContent` from `REFLET_GIT_ORG=reflet-cpp`):
-  - `fpak::fpak` (`Header` 64B, `Entry` 24B, FNV-1a 64-bit, IEEE CRC-32, FIPS 180-4 SHA-256, HMAC-SHA256, and RFC 8032 Ed25519)
-  - `fmts::fmts` (`Header` 40B, `GlyphMetric` 40B, `.fmts` v1 MTSDF font atlas format)
-- Single-source-of-truth OTA wire contract consumed directly from `reflet-ota` (`reflet_kits/ota/ota_wire.h`, `Reflet::Kit::OtaWire`)
-- Dynamic kit catalog loaded from `reflet-registry` (`kits.json` Schema v1) — zero hardcoded kit list
-- Vendored single-header libraries in `third_party/`:
-  - [`nlohmann/json`](https://github.com/nlohmann/json) `v3.11.3` (MIT)
-  - [`marzer/tomlplusplus`](https://github.com/marzer/tomlplusplus) `v3.4.0` (MIT)
-  - [`CLIUtils/CLI11`](https://github.com/CLIUtils/CLI11) `v2.4.2` (BSD-3-Clause)
-
-## Quick Build
-
-```bash
-cmake --preset release
-cmake --build --preset release --parallel
-ctest --preset release --output-on-failure
-```
-
-Output binary: `build/release/bin/reflet` (or `reflet.exe` on Windows).
-
-## Common Commands
+## Commands
 
 ```bash
 reflet doctor [-v] [--json]
@@ -42,12 +20,24 @@ reflet patch <keygen|create|inspect|verify>
 reflet build [--preset release] [--strip] [--pack]
 ```
 
+## Quick start
+
+```bash
+git clone --recursive https://github.com/reflet-cpp/reflet-cli.git
+cd reflet-cli
+cmake --preset release
+cmake --build --preset release --parallel
+ctest --preset release --output-on-failure
+```
+
+Output binary: `build/release/bin/reflet` (`reflet.exe` on Windows).
+
 ## Documentation
 
-- [docs/architecture.md](docs/architecture.md)
-- [docs/commands.md](docs/commands.md)
-- [docs/ota-and-packaging.md](docs/ota-and-packaging.md)
+- [docs/commands.md](docs/commands.md) — command reference and flags
+- [docs/architecture.md](docs/architecture.md) — modules, discovery order, and submodules
+- [docs/ota-and-packaging.md](docs/ota-and-packaging.md) — `.fpak`, `.rpatch`, and Ed25519 signing
 
 ## License
 
-Apache License 2.0 — see [LICENSE](LICENSE).
+Apache License 2.0. See [LICENSE](LICENSE).

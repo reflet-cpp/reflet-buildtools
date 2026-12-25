@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file upstream.h
-/// @brief Native `upstream.json` Schema v2 operations powered by `nlohmann/json` (zero Python).
+/// @brief `upstream.json` Schema v2 operations powered by `nlohmann/json`.
 
 #include "base/cli_context.h"
 

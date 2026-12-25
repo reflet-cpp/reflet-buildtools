@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file patch_format.h
-/// @brief Reflet/OTA `.rpatch` helpers consuming single-source-of-truth `reflet_kits/ota/ota_wire.h` and pure `fpak`.
+/// @brief Reflet/OTA `.rpatch` helpers using `reflet_kits/ota/ota_wire.h` and `fpak`.
 
 #include <reflet_kits/ota/ota_wire.h>
 #include <cstddef>

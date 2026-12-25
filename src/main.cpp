@@ -13,7 +13,7 @@
 #include "commands/setup_command.h"
 #include "platform/paths.h"
 
-#include <CLI/CLI11.hpp>
+#include <CLI/CLI.hpp>
 #include <memory>
 #include <string>
 #include <vector>
