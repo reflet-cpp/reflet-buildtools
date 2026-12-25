@@ -14,6 +14,10 @@ namespace reflet::cli {
     std::string name{};
     std::string org{"com.example"};
     bool ota{false};
+    std::string gradle_version{};
+    std::string gradle_download_url{};
+    std::string agp_version{};
+    std::string kotlin_version{};
   };
 
   /// @brief Expands comma-separated platform names (`desktop`, `mobile`, `all` aliases supported).

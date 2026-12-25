@@ -760,7 +760,7 @@ namespace {
     EXPECT_TRUE(!fs::exists(single / "web"));
 
     const std::string single_toml = cli::pathToUtf8(single / "reflet.toml");
-    EXPECT_TRUE(cli::runPlatformAddCommand("android", single_toml) == 0);
+    EXPECT_TRUE(cli::runPlatformAddCommand(ctx, "android", single_toml) == 0);
     EXPECT_TRUE(fs::is_regular_file(single / "android" / "settings.gradle.kts"));
     EXPECT_TRUE(fs::is_regular_file(single / "src" / "android_bridge.cpp"));
     EXPECT_TRUE(cli::runPlatformListCommand(single_toml) == 0);

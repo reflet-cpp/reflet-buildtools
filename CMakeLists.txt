@@ -110,6 +110,7 @@ add_library(reflet_cli_base STATIC
   src/github/kit_manifest.cpp
   src/github/publish_client.cpp
   src/github/registry.cpp
+  src/github/toolchain_versions.cpp
   src/github/upstream.cpp
   src/assets/fmts_baker.cpp
   src/assets/icon_scanner.cpp

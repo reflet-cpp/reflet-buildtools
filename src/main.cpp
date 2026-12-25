@@ -68,6 +68,7 @@ int main(int argc, char** argv) {
   struct SetupArgs {
     std::string tool{"all"};
     bool check_only{false};
+    bool update{false};
   } setup_args;
 
   reflet::cli::CreateOptions create_opts;
@@ -136,10 +137,14 @@ int main(int argc, char** argv) {
 
   // reflet setup
   {
-    auto* cmd = app.add_subcommand("setup", "Check companion tools & print OS install instructions");
-    cmd->add_option("--tool", setup_args.tool, "Tool to inspect: hb-subset | shaderc | msdf-atlas-gen | all");
-    cmd->add_flag("--check", setup_args.check_only, "Only check presence without printing install instructions");
-    cmd->callback([&]() { exit_code = reflet::cli::runSetupCommand(ctx, setup_args.tool, setup_args.check_only); });
+    auto* cmd = app.add_subcommand("setup", "Download or inspect companion tools and SDK toolchains");
+    cmd->add_option("--tool", setup_args.tool,
+                    "Tool to install/inspect: hb-subset | shaderc | msdf-atlas-gen | gradle | emsdk | android | all");
+    cmd->add_flag("--check", setup_args.check_only, "Only check presence without downloading");
+    cmd->add_flag("--update", setup_args.update, "Refresh latest versions and update installed toolchains");
+    cmd->callback([&]() {
+      exit_code = reflet::cli::runSetupCommand(ctx, setup_args.tool, setup_args.check_only, setup_args.update);
+    });
   }
 
   // reflet create
@@ -547,7 +552,14 @@ int main(int argc, char** argv) {
     auto* padd = plat->add_subcommand("add", "Scaffold platform folder(s) and enable in reflet.toml");
     padd->add_option("platform", platform_args.spec, "android | macos | windows | linux | web | all")->required();
     padd->add_option("--file", platform_args.file, "Path to reflet.toml");
-    padd->callback([&]() { exit_code = reflet::cli::runPlatformAddCommand(platform_args.spec, platform_args.file); });
+    padd->callback(
+        [&]() { exit_code = reflet::cli::runPlatformAddCommand(ctx, platform_args.spec, platform_args.file); });
+
+    auto* pupd = plat->add_subcommand("update", "Refresh platform configs with latest Gradle/AGP/Kotlin versions");
+    pupd->add_option("platform", platform_args.spec, "android | macos | windows | linux | web | all")->required();
+    pupd->add_option("--file", platform_args.file, "Path to reflet.toml");
+    pupd->callback(
+        [&]() { exit_code = reflet::cli::runPlatformUpdateCommand(ctx, platform_args.spec, platform_args.file); });
 
     auto* prm = plat->add_subcommand("remove", "Disable a platform in reflet.toml");
     prm->add_option("platform", platform_args.spec, "android | macos | windows | linux | web")->required();

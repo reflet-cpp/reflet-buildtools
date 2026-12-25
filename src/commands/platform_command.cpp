@@ -2,6 +2,7 @@
 
 #include "base/cli_context.h"
 #include "commands/platform_scaffold.h"
+#include "github/toolchain_versions.h"
 #include "platform/paths.h"
 
 #include <algorithm>
@@ -95,7 +96,7 @@ namespace reflet::cli {
     return 0;
   }
 
-  int runPlatformAddCommand(std::string_view platform_spec, std::string_view toml_file) {
+  int runPlatformAddCommand(const CliContext& ctx, std::string_view platform_spec, std::string_view toml_file) {
     const fs::path toml_path(toml_file);
     toml::table doc;
     std::string err;
@@ -110,10 +111,28 @@ namespace reflet::cli {
       return 1;
     }
 
+    const AndroidToolchainVersions tv = (std::find(requested.begin(), requested.end(), "android") != requested.end())
+                                            ? resolveAndroidToolchainVersions(ctx, false)
+                                            : AndroidToolchainVersions{};
+
     PlatformScaffoldOptions sopts;
     sopts.name = doc.at_path("project.name").value_or(std::string("app"));
     sopts.org = doc.at_path("project.org").value_or(std::string("com.example"));
     sopts.ota = doc.at_path("patch.enabled").value_or(false);
+    sopts.gradle_version = doc.at_path("android.gradle_version").value_or(tv.gradle_version);
+    sopts.gradle_download_url = tv.gradle_download_url;
+    if (sopts.gradle_version != tv.gradle_version || sopts.gradle_download_url.empty()) {
+      ToolchainCatalog cat;
+      if (loadToolchainCatalog(ctx, cat, false) && !cat.gradle_dist_template.empty()) {
+        sopts.gradle_download_url = cat.gradle_dist_template;
+        const std::string token = "{version}";
+        if (const std::size_t pos = sopts.gradle_download_url.find(token); pos != std::string::npos) {
+          sopts.gradle_download_url.replace(pos, token.size(), sopts.gradle_version);
+        }
+      }
+    }
+    sopts.agp_version = doc.at_path("android.agp_version").value_or(tv.agp_version);
+    sopts.kotlin_version = doc.at_path("android.kotlin_version").value_or(tv.kotlin_version);
 
     const fs::path proj_dir = toml_path.parent_path().empty() ? fs::path(".") : toml_path.parent_path();
     auto enabled = readEnabledPlatforms(doc);
@@ -164,6 +183,53 @@ namespace reflet::cli {
       }
     }
     std::printf("Removed platform '%s'%s.\n", p.c_str(), delete_files ? " (deleted folder)" : "");
+    return 0;
+  }
+
+  int runPlatformUpdateCommand(const CliContext& ctx, std::string_view platform_spec, std::string_view toml_file) {
+    const fs::path toml_path(toml_file);
+    toml::table doc;
+    std::string err;
+    if (!loadTomlFile(toml_path, doc, err)) {
+      std::fprintf(stderr, "ERROR: %s\n", err.c_str());
+      return 1;
+    }
+    std::vector<std::string> requested;
+    if (!parsePlatformList(platform_spec, requested, err)) {
+      std::fprintf(stderr, "ERROR: %s\n", err.c_str());
+      return 1;
+    }
+    const AndroidToolchainVersions tv = resolveAndroidToolchainVersions(ctx, true);
+    PlatformScaffoldOptions sopts;
+    sopts.name = doc.at_path("project.name").value_or(std::string("app"));
+    sopts.org = doc.at_path("project.org").value_or(std::string("com.example"));
+    sopts.ota = doc.at_path("patch.enabled").value_or(false);
+    sopts.gradle_version = doc.at_path("android.gradle_version").value_or(tv.gradle_version);
+    sopts.gradle_download_url = tv.gradle_download_url;
+    if (sopts.gradle_version != tv.gradle_version || sopts.gradle_download_url.empty()) {
+      ToolchainCatalog cat;
+      if (loadToolchainCatalog(ctx, cat, false) && !cat.gradle_dist_template.empty()) {
+        sopts.gradle_download_url = cat.gradle_dist_template;
+        const std::string token = "{version}";
+        if (const std::size_t pos = sopts.gradle_download_url.find(token); pos != std::string::npos) {
+          sopts.gradle_download_url.replace(pos, token.size(), sopts.gradle_version);
+        }
+      }
+    }
+    sopts.agp_version = doc.at_path("android.agp_version").value_or(tv.agp_version);
+    sopts.kotlin_version = doc.at_path("android.kotlin_version").value_or(tv.kotlin_version);
+
+    const fs::path proj_dir = toml_path.parent_path().empty() ? fs::path(".") : toml_path.parent_path();
+    std::vector<std::string> updated;
+    for (const auto& p : requested) {
+      if (!scaffoldPlatform(proj_dir, p, sopts, updated, err)) {
+        std::fprintf(stderr, "ERROR: %s\n", err.c_str());
+        return 1;
+      }
+    }
+    std::printf("Updated platform(s): %s (gradle=%s, agp=%s, kotlin=%s, source=%s)\n",
+                std::string(platform_spec).c_str(), sopts.gradle_version.c_str(), sopts.agp_version.c_str(),
+                sopts.kotlin_version.c_str(), tv.source.c_str());
     return 0;
   }
 

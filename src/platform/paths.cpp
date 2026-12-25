@@ -270,10 +270,37 @@ namespace reflet::cli {
       return probeCandidateWithExeSuffixes(name_path);
     }
 
-    // 1. <cache>/reflet/bin/<name>
+    // 1. <cache>/reflet/bin/<name> and cached SDK tool installs
     if (const fs::path cdir = cacheDir(); !cdir.empty()) {
       if (auto found = probeCandidateWithExeSuffixes(cdir / "reflet" / "bin" / name_path)) {
         return found;
+      }
+      std::error_code ec;
+      const fs::path tools_root = cdir / "reflet" / "tools";
+      if (fs::is_directory(tools_root, ec) && !ec) {
+        if (name == "gradle") {
+          std::vector<fs::path> candidates;
+          for (const auto& entry : fs::directory_iterator(tools_root, ec)) {
+            if (ec) {
+              break;
+            }
+            const std::string dname = pathToUtf8(entry.path().filename());
+            if (dname.starts_with("gradle-")) {
+              candidates.push_back(entry.path() / "bin" / "gradle");
+            }
+          }
+          std::sort(candidates.begin(), candidates.end(), std::greater<>{});
+          for (const auto& cand : candidates) {
+            if (auto found = probeCandidateWithExeSuffixes(cand)) {
+              return found;
+            }
+          }
+        } else if (name == "emcc" || name == "em++" || name == "emcmake" || name == "emconfigure") {
+          const fs::path em_bin = tools_root / "emsdk" / "upstream" / "emscripten" / name_path;
+          if (auto found = probeCandidateWithExeSuffixes(em_bin)) {
+            return found;
+          }
+        }
       }
     }
 

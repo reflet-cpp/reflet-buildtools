@@ -1,5 +1,6 @@
 #include "commands/platform_scaffold.h"
 
+#include "github/toolchain_versions.h"
 #include "platform/paths.h"
 
 #include <algorithm>
@@ -62,6 +63,135 @@ namespace reflet::cli {
       return out;
     }
 
+    int detectAndroidCompileSdk(const std::string& sdk_dir) {
+      if (sdk_dir.empty()) {
+        return 35;
+      }
+      int best = 0;
+      std::error_code ec;
+      const fs::path pdir = fs::path(sdk_dir) / "platforms";
+      if (fs::is_directory(pdir, ec) && !ec) {
+        for (const auto& entry : fs::directory_iterator(pdir, ec)) {
+          const std::string name = pathToUtf8(entry.path().filename());
+          if (!name.starts_with("android-")) {
+            continue;
+          }
+          const std::string num_str = name.substr(8);
+          bool all_digits = !num_str.empty();
+          for (char c : num_str) {
+            if (!std::isdigit(static_cast<unsigned char>(c))) {
+              all_digits = false;
+              break;
+            }
+          }
+          if (all_digits) {
+            const int api = std::atoi(num_str.c_str());
+            if (api > best) {
+              best = api;
+            }
+          }
+        }
+      }
+      return (best >= 34) ? best : 35;
+    }
+
+    std::string detectAndroidSdkDir() {
+      std::string sdk = std::string(trimView(getEnvVar("ANDROID_HOME")));
+      if (sdk.empty()) {
+        sdk = std::string(trimView(getEnvVar("ANDROID_SDK_ROOT")));
+      }
+      if (!sdk.empty()) {
+        return sdk;
+      }
+      const fs::path h = homeDir();
+      std::error_code ec;
+      for (const fs::path& cand :
+           {h / "Android" / "Sdk", h / "Library" / "Android" / "sdk", cacheDir() / "Android" / "Sdk"}) {
+        if (!h.empty() && fs::is_directory(cand, ec) && !ec) {
+          return pathToUtf8(cand);
+        }
+        ec.clear();
+      }
+      return {};
+    }
+
+    bool isNumericDotted(std::string_view s) noexcept {
+      if (s.empty() || s.front() == '.' || s.back() == '.') {
+        return false;
+      }
+      bool has_digit = false;
+      for (char ch : s) {
+        if (ch >= '0' && ch <= '9') {
+          has_digit = true;
+        } else if (ch != '.') {
+          return false;
+        }
+      }
+      return has_digit;
+    }
+
+    std::string detectAndroidCmakeVersion(const std::string& sdk_dir) {
+      if (sdk_dir.empty()) {
+        return {};
+      }
+      std::error_code ec;
+      const fs::path cmake_dir = fs::path(sdk_dir) / "cmake";
+      if (!fs::is_directory(cmake_dir, ec) || ec) {
+        return {};
+      }
+      std::string best_modern;
+      std::string best_any;
+      for (const auto& entry : fs::directory_iterator(cmake_dir, ec)) {
+        if (!entry.is_directory(ec) || ec) {
+          ec.clear();
+          continue;
+        }
+        const std::string ver = pathToUtf8(entry.path().filename());
+        if (!isNumericDotted(ver)) {
+          continue;
+        }
+        if (best_any.empty() || compareDottedVersion(ver, best_any) > 0) {
+          best_any = ver;
+        }
+        if (compareDottedVersion(ver, "3.28") >= 0 &&
+            (best_modern.empty() || compareDottedVersion(ver, best_modern) > 0)) {
+          best_modern = ver;
+        }
+      }
+      return best_modern.empty() ? best_any : best_modern;
+    }
+
+    std::string detectAndroidNdkVersion(const std::string& sdk_dir) {
+      if (sdk_dir.empty()) {
+        return {};
+      }
+      std::error_code ec;
+      const fs::path ndk_dir = fs::path(sdk_dir) / "ndk";
+      if (!fs::is_directory(ndk_dir, ec) || ec) {
+        return {};
+      }
+      std::string best;
+      for (const auto& entry : fs::directory_iterator(ndk_dir, ec)) {
+        if (!entry.is_directory(ec) || ec) {
+          ec.clear();
+          continue;
+        }
+        const std::string ver = pathToUtf8(entry.path().filename());
+        if (!isNumericDotted(ver)) {
+          continue;
+        }
+        const fs::path tc = entry.path() / "build" / "cmake" / "android.toolchain.cmake";
+        if (!fs::is_regular_file(tc, ec) || ec) {
+          ec.clear();
+          continue;
+        }
+        if (best.empty() || compareDottedVersion(ver, best) > 0) {
+          best = ver;
+        }
+      }
+      return best;
+    }
+
     bool scaffoldAndroid(const fs::path& project_dir,
                          const PlatformScaffoldOptions& opts,
                          std::vector<std::string>& created,
@@ -71,6 +201,22 @@ namespace reflet::cli {
       const std::string pkg_path = orgToPath(pkg);
       const std::string jni_pkg = orgToJniPrefix(pkg);
       const std::string lib_name = projectSlug(opts.name);
+      const std::string sdk_dir = detectAndroidSdkDir();
+      const int compile_sdk = detectAndroidCompileSdk(sdk_dir);
+      const int target_sdk = compile_sdk;
+      const std::string cmake_ver = detectAndroidCmakeVersion(sdk_dir);
+      const std::string ndk_ver = detectAndroidNdkVersion(sdk_dir);
+      if (opts.gradle_version.empty() || opts.agp_version.empty()) {
+        err_out = "Missing resolved Gradle/AGP versions (check reflet-registry/toolchains.json or network access).";
+        return false;
+      }
+      const std::string& agp_ver = opts.agp_version;
+      const std::string& kotlin_ver = opts.kotlin_version;
+      const bool agp_builtin_kotlin = semverMajor(agp_ver) >= 9;
+      if (!agp_builtin_kotlin && kotlin_ver.empty()) {
+        err_out = "Missing resolved Kotlin version required for AGP < 9.";
+        return false;
+      }
 
       if (!writeFile(project_dir, "android/settings.gradle.kts",
                      "pluginManagement {\n"
@@ -95,12 +241,15 @@ namespace reflet::cli {
         return false;
       }
 
-      if (!writeFile(project_dir, "android/build.gradle.kts",
-                     "plugins {\n"
-                     "  id(\"com.android.application\") version \"8.7.0\" apply false\n"
-                     "  id(\"org.jetbrains.kotlin.android\") version \"2.0.21\" apply false\n"
-                     "}\n",
-                     created, err_out)) {
+      std::string root_plugins =
+          "plugins {\n"
+          "  id(\"com.android.application\") version \"" +
+          agp_ver + "\" apply false\n";
+      if (!agp_builtin_kotlin) {
+        root_plugins += "  id(\"org.jetbrains.kotlin.android\") version \"" + kotlin_ver + "\" apply false\n";
+      }
+      root_plugins += "}\n";
+      if (!writeFile(project_dir, "android/build.gradle.kts", root_plugins, created, err_out)) {
         return false;
       }
 
@@ -113,49 +262,97 @@ namespace reflet::cli {
         return false;
       }
 
-      if (!writeFile(project_dir, "android/app/build.gradle.kts",
-                     "plugins {\n"
-                     "  id(\"com.android.application\")\n"
-                     "  id(\"org.jetbrains.kotlin.android\")\n"
-                     "}\n\n"
-                     "android {\n"
-                     "  namespace = \"" +
-                         pkg +
-                         "\"\n"
-                         "  compileSdk = 35\n\n"
-                         "  defaultConfig {\n"
-                         "    applicationId = \"" +
-                         pkg +
-                         "\"\n"
-                         "    minSdk = 24\n"
-                         "    targetSdk = 35\n"
-                         "    versionCode = 1\n"
-                         "    versionName = \"0.1.0\"\n"
-                         "    ndk {\n"
-                         "      abiFilters += listOf(\"arm64-v8a\", \"armeabi-v7a\")\n"
-                         "    }\n"
-                         "    externalNativeBuild {\n"
-                         "      cmake {\n"
-                         "        arguments += listOf(\"-DANDROID_STL=c++_shared\")\n"
-                         "      }\n"
-                         "    }\n"
-                         "  }\n\n"
-                         "  externalNativeBuild {\n"
-                         "    cmake {\n"
-                         "      path = file(\"../../CMakeLists.txt\")\n"
-                         "      version = \"3.28.1\"\n"
-                         "    }\n"
-                         "  }\n\n"
-                         "  compileOptions {\n"
-                         "    sourceCompatibility = JavaVersion.VERSION_17\n"
-                         "    targetCompatibility = JavaVersion.VERSION_17\n"
-                         "  }\n"
-                         "  kotlinOptions {\n"
-                         "    jvmTarget = \"17\"\n"
-                         "  }\n"
-                         "}\n",
+      std::string app_gradle =
+          "plugins {\n"
+          "  id(\"com.android.application\")\n";
+      if (!agp_builtin_kotlin) {
+        app_gradle += "  id(\"org.jetbrains.kotlin.android\")\n";
+      }
+      app_gradle +=
+          "}\n\n"
+          "android {\n"
+          "  namespace = \"" +
+          pkg +
+          "\"\n"
+          "  compileSdk = " +
+          std::to_string(compile_sdk) + "\n";
+      if (!ndk_ver.empty()) {
+        app_gradle += "  ndkVersion = \"" + ndk_ver + "\"\n";
+      }
+      app_gradle +=
+          "\n"
+          "  defaultConfig {\n"
+          "    applicationId = \"" +
+          pkg +
+          "\"\n"
+          "    minSdk = 24\n"
+          "    targetSdk = " +
+          std::to_string(target_sdk) +
+          "\n"
+          "    versionCode = 1\n"
+          "    versionName = \"0.1.0\"\n"
+          "    ndk {\n"
+          "      abiFilters += listOf(\"arm64-v8a\")\n"
+          "    }\n"
+          "    externalNativeBuild {\n"
+          "      cmake {\n"
+          "        arguments += listOf(\"-DANDROID_STL=c++_shared\")\n"
+          "      }\n"
+          "    }\n"
+          "  }\n\n"
+          "  externalNativeBuild {\n"
+          "    cmake {\n"
+          "      path = file(\"../../CMakeLists.txt\")\n";
+      if (!cmake_ver.empty()) {
+        app_gradle += "      version = \"" + cmake_ver + "\"\n";
+      }
+      app_gradle +=
+          "    }\n"
+          "  }\n\n"
+          "  compileOptions {\n"
+          "    sourceCompatibility = JavaVersion.VERSION_17\n"
+          "    targetCompatibility = JavaVersion.VERSION_17\n"
+          "  }\n";
+      if (!agp_builtin_kotlin) {
+        app_gradle +=
+            "  kotlinOptions {\n"
+            "    jvmTarget = \"17\"\n"
+            "  }\n";
+      }
+      app_gradle += "}\n";
+      if (!writeFile(project_dir, "android/app/build.gradle.kts", app_gradle, created, err_out)) {
+        return false;
+      }
+
+      std::string dist_url = opts.gradle_download_url;
+      if (dist_url.empty()) {
+        err_out =
+            "Missing Gradle distribution URL (check reflet-registry/toolchains.json or run `reflet platform update`).";
+        return false;
+      }
+      if (const std::size_t pos = dist_url.find("://"); pos != std::string::npos) {
+        dist_url.replace(pos, 3, "\\://");
+      }
+      if (!writeFile(project_dir, "android/gradle/wrapper/gradle-wrapper.properties",
+                     "distributionBase=GRADLE_USER_HOME\n"
+                     "distributionPath=wrapper/dists\n"
+                     "distributionUrl=" +
+                         dist_url +
+                         "\n"
+                         "networkTimeout=10000\n"
+                         "validateDistributionUrl=true\n"
+                         "zipStoreBase=GRADLE_USER_HOME\n"
+                         "zipStorePath=wrapper/dists\n",
                      created, err_out)) {
         return false;
+      }
+
+      if (!sdk_dir.empty()) {
+        std::string escaped = sdk_dir;
+        std::replace(escaped.begin(), escaped.end(), '\\', '/');
+        if (!writeFile(project_dir, "android/local.properties", "sdk.dir=" + escaped + "\n", created, err_out)) {
+          return false;
+        }
       }
 
       const std::string perm = opts.ota ? "  <uses-permission android:name=\"android.permission.INTERNET\" />\n" : "";
@@ -246,7 +443,7 @@ namespace reflet::cli {
                      "#if defined(__ANDROID__)\n"
                      "#include <android/native_window_jni.h>\n"
                      "#include <jni.h>\n"
-                     "#include <reflet_windowing/platforms/android/activity.h>\n\n"
+                     "#include <reflet_windowing/platforms/android/android_activity.h>\n\n"
                      "namespace {\n"
                      "  ANativeWindow* g_window = nullptr;\n"
                      "}  // namespace\n\n"

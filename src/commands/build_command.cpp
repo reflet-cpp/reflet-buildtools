@@ -2,9 +2,13 @@
 
 #include "commands/assets_command.h"
 #include "commands/config_command.h"
+#include "commands/setup_command.h"
 #include "github/kit_manifest.h"
+#include "github/toolchain_versions.h"
 #include "platform/paths.h"
 #include "platform/process.h"
+
+#include <algorithm>
 
 #include <cstdio>
 #include <filesystem>
@@ -93,17 +97,73 @@ namespace reflet::cli {
     popts.inherit_stdio = true;
 
     if (plat == "android") {
-      const fs::path gradlew = fs::path("android") / (hostOsName() == "windows" ? "gradlew.bat" : "gradlew");
-      std::vector<std::string> cmd;
-      if (fs::is_regular_file(gradlew, ec) && !ec) {
-        cmd = {pathToUtf8(fs::absolute(gradlew)), "assembleRelease"};
-      } else if (const auto gradle = ctx.findTool("gradle")) {
-        cmd = {pathToUtf8(*gradle), "assembleRelease"};
-      } else {
-        std::fprintf(stderr, "ERROR: Neither android/gradlew nor gradle found on PATH.\n");
+      const fs::path android_dir("android");
+      if (!fs::is_directory(android_dir, ec) || ec) {
+        std::fprintf(stderr, "ERROR: android/ directory not found. Run `reflet platform add android` first.\n");
         return 1;
       }
-      popts.cwd = fs::path("android");
+
+      const fs::path local_props = android_dir / "local.properties";
+      if (!fs::is_regular_file(local_props, ec) || ec) {
+        std::string sdk = std::string(trimView(getEnvVar("ANDROID_HOME")));
+        if (sdk.empty()) {
+          sdk = std::string(trimView(getEnvVar("ANDROID_SDK_ROOT")));
+        }
+        if (sdk.empty()) {
+          const fs::path h = homeDir();
+          for (const fs::path& cand :
+               {h / "Android" / "Sdk", h / "Library" / "Android" / "sdk", cacheDir() / "Android" / "Sdk"}) {
+            ec.clear();
+            if (!h.empty() && fs::is_directory(cand, ec) && !ec) {
+              sdk = pathToUtf8(cand);
+              break;
+            }
+          }
+        }
+        if (!sdk.empty()) {
+          std::replace(sdk.begin(), sdk.end(), '\\', '/');
+          (void)writeAllText(local_props, "sdk.dir=" + sdk + "\n");
+        }
+      }
+
+      const fs::path gradlew = android_dir / (hostOsName() == "windows" ? "gradlew.bat" : "gradlew");
+      popts.cwd = android_dir;
+      const std::string task = (toLowerAscii(opts.preset) == "debug") ? "assembleDebug" : "assembleRelease";
+      std::vector<std::string> cmd;
+
+      ec.clear();
+      if (fs::is_regular_file(gradlew, ec) && !ec) {
+        cmd = {pathToUtf8(fs::absolute(gradlew)), task};
+      } else {
+        auto gradle = ctx.findTool("gradle");
+        if (!gradle) {
+          std::printf("Gradle not found; installing via `reflet setup --tool gradle` ...\n");
+          if (runSetupCommand(ctx, "gradle", false) == 0) {
+            gradle = ctx.findTool("gradle");
+          }
+        }
+        if (!gradle) {
+          std::fprintf(stderr, "ERROR: Neither android/gradlew nor gradle found.\n");
+          return 1;
+        }
+        std::string wrap_ver = readGradleWrapperVersion(android_dir);
+        if (wrap_ver.empty()) {
+          std::string unused_url;
+          (void)resolveLatestGradleVersion(ctx, wrap_ver, unused_url, false);
+        }
+        std::vector<std::string> wrap_cmd = {pathToUtf8(*gradle), "wrapper"};
+        if (!wrap_ver.empty()) {
+          wrap_cmd.push_back("--gradle-version");
+          wrap_cmd.push_back(wrap_ver);
+        }
+        std::printf("+ %s\n", formatCommand(wrap_cmd).c_str());
+        const ProcessResult wres = runProcess(wrap_cmd, popts);
+        if (wres.launched && wres.exit_code == 0 && fs::is_regular_file(gradlew, ec) && !ec) {
+          cmd = {pathToUtf8(fs::absolute(gradlew)), task};
+        } else {
+          cmd = {pathToUtf8(*gradle), task};
+        }
+      }
       std::printf("+ %s\n", formatCommand(cmd).c_str());
       const ProcessResult res = runProcess(cmd, popts);
       return res.launched ? res.exit_code : 1;
@@ -116,12 +176,20 @@ namespace reflet::cli {
     }
 
     if (plat == "web") {
-      const auto emcmake = ctx.findTool("emcmake");
+      auto emcmake = ctx.findTool("emcmake");
       if (!emcmake) {
-        std::fprintf(stderr, "ERROR: emcmake (Emscripten SDK) not found on PATH.\n");
+        std::printf("Emscripten SDK not found; installing via `reflet setup --tool emsdk` ...\n");
+        if (runSetupCommand(ctx, "emsdk", false) == 0) {
+          emcmake = ctx.findTool("emcmake");
+        }
+      }
+      if (!emcmake) {
+        std::fprintf(stderr, "ERROR: emcmake (Emscripten SDK) not found.\n");
         return 1;
       }
-      std::vector<std::string> cfg_cmd = {pathToUtf8(*emcmake), pathToUtf8(*cmake), "-B", "build/web", "-G", "Ninja"};
+      const std::string btype = (toLowerAscii(opts.preset) == "debug") ? "Debug" : "Release";
+      std::vector<std::string> cfg_cmd = {
+          pathToUtf8(*emcmake), pathToUtf8(*cmake), "-B", "build/web", "-G", "Ninja", "-DCMAKE_BUILD_TYPE=" + btype};
       std::printf("+ %s\n", formatCommand(cfg_cmd).c_str());
       const ProcessResult cfg_res = runProcess(cfg_cmd, popts);
       if (!cfg_res.launched || cfg_res.exit_code != 0) {
