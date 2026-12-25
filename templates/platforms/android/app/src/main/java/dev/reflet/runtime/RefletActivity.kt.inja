@@ -1,0 +1,194 @@
+package dev.reflet.runtime
+
+import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.view.Choreographer
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.Surface
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.view.WindowInsets
+
+open class RefletActivity : Activity(), SurfaceHolder.Callback, Choreographer.FrameCallback {
+  open val nativeLibraryName: String = "reflet_app"
+
+  private var nativeHandle: Long = 0L
+  private var surfaceReady: Boolean = false
+  private var resumed: Boolean = false
+  private var density: Float = 1.0f
+
+  private external fun nativeCreate(density: Float): Long
+  private external fun nativeDestroy(handle: Long)
+  private external fun nativeSurfaceCreated(handle: Long, surface: Surface, width: Int, height: Int, density: Float)
+  private external fun nativeSurfaceChanged(handle: Long, width: Int, height: Int, density: Float)
+  private external fun nativeSurfaceDestroyed(handle: Long)
+  private external fun nativeRenderFrame(handle: Long, frameTimeNanos: Long)
+  private external fun nativePause(handle: Long)
+  private external fun nativeResume(handle: Long)
+  private external fun nativeInsetsChanged(handle: Long, topDp: Float, rightDp: Float, bottomDp: Float, leftDp: Float)
+  private external fun nativeTouch(
+    handle: Long,
+    action: Int,
+    ids: IntArray,
+    xs: FloatArray,
+    ys: FloatArray,
+    pressures: FloatArray,
+    count: Int
+  ): Boolean
+  private external fun nativeKey(handle: Long, action: Int, keyCode: Int, unicodeChar: Int, metaState: Int): Boolean
+
+  override fun onCreate(savedInstanceState: Bundle?) {
+    super.onCreate(savedInstanceState)
+    System.loadLibrary(nativeLibraryName)
+    density = resources.displayMetrics.density.takeIf { it > 0f } ?: 1.0f
+    nativeHandle = nativeCreate(density)
+
+    val surfaceView = SurfaceView(this)
+    surfaceView.isFocusable = true
+    surfaceView.isFocusableInTouchMode = true
+    surfaceView.holder.addCallback(this)
+    surfaceView.setOnApplyWindowInsetsListener { _: View, insets: WindowInsets ->
+      if (nativeHandle != 0L) {
+        val inv = 1.0f / density
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+          val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+          nativeInsetsChanged(nativeHandle, bars.top * inv, bars.right * inv, bars.bottom * inv, bars.left * inv)
+        } else {
+          @Suppress("DEPRECATION")
+          nativeInsetsChanged(
+            nativeHandle,
+            insets.systemWindowInsetTop * inv,
+            insets.systemWindowInsetRight * inv,
+            insets.systemWindowInsetBottom * inv,
+            insets.systemWindowInsetLeft * inv
+          )
+        }
+      }
+      insets
+    }
+    setContentView(surfaceView)
+  }
+
+  override fun onResume() {
+    super.onResume()
+    resumed = true
+    if (nativeHandle != 0L) {
+      nativeResume(nativeHandle)
+    }
+    if (surfaceReady) {
+      Choreographer.getInstance().postFrameCallback(this)
+    }
+  }
+
+  override fun onPause() {
+    resumed = false
+    Choreographer.getInstance().removeFrameCallback(this)
+    if (nativeHandle != 0L) {
+      nativePause(nativeHandle)
+    }
+    super.onPause()
+  }
+
+  override fun onDestroy() {
+    Choreographer.getInstance().removeFrameCallback(this)
+    if (nativeHandle != 0L) {
+      nativeDestroy(nativeHandle)
+      nativeHandle = 0L
+    }
+    super.onDestroy()
+  }
+
+  override fun surfaceCreated(holder: SurfaceHolder) {
+    surfaceReady = true
+    val f = holder.surfaceFrame
+    if (nativeHandle != 0L) {
+      nativeSurfaceCreated(nativeHandle, holder.surface, f.width(), f.height(), density)
+    }
+    if (resumed) {
+      Choreographer.getInstance().removeFrameCallback(this)
+      Choreographer.getInstance().postFrameCallback(this)
+    }
+  }
+
+  override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+    if (nativeHandle != 0L) {
+      nativeSurfaceChanged(nativeHandle, width, height, density)
+    }
+  }
+
+  override fun surfaceDestroyed(holder: SurfaceHolder) {
+    surfaceReady = false
+    Choreographer.getInstance().removeFrameCallback(this)
+    if (nativeHandle != 0L) {
+      nativeSurfaceDestroyed(nativeHandle)
+    }
+  }
+
+  override fun doFrame(frameTimeNanos: Long) {
+    if (!resumed || !surfaceReady || nativeHandle == 0L) {
+      return
+    }
+    nativeRenderFrame(nativeHandle, frameTimeNanos)
+    Choreographer.getInstance().postFrameCallback(this)
+  }
+
+  override fun onTouchEvent(event: MotionEvent): Boolean {
+    if (nativeHandle == 0L) {
+      return super.onTouchEvent(event)
+    }
+    val count = event.pointerCount.coerceAtMost(10)
+    if (count <= 0) {
+      return false
+    }
+    val ids = IntArray(count)
+    val xs = FloatArray(count)
+    val ys = FloatArray(count)
+    val pressures = FloatArray(count)
+    for (i in 0 until count) {
+      ids[i] = event.getPointerId(i)
+      xs[i] = event.getX(i)
+      ys[i] = event.getY(i)
+      pressures[i] = event.getPressure(i)
+    }
+    val handled = nativeTouch(nativeHandle, event.action, ids, xs, ys, pressures, count)
+    return handled || super.onTouchEvent(event)
+  }
+
+  override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (nativeHandle != 0L) {
+      val unicode = if (event.action == KeyEvent.ACTION_DOWN) event.unicodeChar else 0
+      if (nativeKey(nativeHandle, event.action, event.keyCode, unicode, event.metaState)) {
+        return true
+      }
+    }
+    return super.dispatchKeyEvent(event)
+  }
+
+  fun getClipboardText(): String {
+    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return ""
+    val clip = cm.primaryClip ?: return ""
+    if (clip.itemCount <= 0) {
+      return ""
+    }
+    return clip.getItemAt(0).coerceToText(this)?.toString() ?: ""
+  }
+
+  fun setClipboardText(text: String) {
+    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+    cm.setPrimaryClip(ClipData.newPlainText("Reflet", text))
+  }
+
+  fun restartApp() {
+    val intent = packageManager.getLaunchIntentForPackage(packageName) ?: return
+    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+    startActivity(intent)
+    Runtime.getRuntime().exit(0)
+  }
+}

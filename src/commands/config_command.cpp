@@ -2,6 +2,7 @@
 
 #include "base/cli_context.h"
 #include "commands/create_command.h"
+#include "commands/platform_scaffold.h"
 #include "github/kit_manifest.h"
 #include "platform/paths.h"
 
@@ -277,8 +278,12 @@ namespace reflet::cli {
         std::fprintf(stderr, "ERROR: %s\n", err.c_str());
         return 1;
       }
-      std::printf("Generated %s, %s, and %s from %s\n", pathToUtf8(out_path).c_str(), pathToUtf8(kits_out).c_str(),
-                  pathToUtf8(bootstrap_path).c_str(), pathToUtf8(toml_path).c_str());
+      if (!syncPlatformIdentitiesFromToml(ctx, toml_path, err)) {
+        std::fprintf(stderr, "ERROR: %s\n", err.c_str());
+        return 1;
+      }
+      std::printf("Generated %s, %s, and %s from %s (platform identities synced)\n", pathToUtf8(out_path).c_str(),
+                  pathToUtf8(kits_out).c_str(), pathToUtf8(bootstrap_path).c_str(), pathToUtf8(toml_path).c_str());
       return 0;
     }
     std::printf("Generated %s and %s from %s\n", pathToUtf8(out_path).c_str(), pathToUtf8(kits_out).c_str(),

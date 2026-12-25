@@ -733,12 +733,20 @@ namespace {
     EXPECT_TRUE(fs::is_regular_file(multi / "android" / "app" / "src" / "main" / "AndroidManifest.xml"));
     EXPECT_TRUE(fs::is_regular_file(multi / "android" / "app" / "src" / "main" / "java" / "dev" / "reflet" /
                                     "multiapp" / "MainActivity.kt"));
-    EXPECT_TRUE(fs::is_regular_file(multi / "src" / "android_bridge.cpp"));
+    EXPECT_TRUE(fs::is_regular_file(multi / "android" / "app" / "src" / "main" / "java" / "dev" / "reflet" / "runtime" /
+                                    "RefletActivity.kt"));
+    EXPECT_TRUE(!fs::exists(multi / "src" / "android_bridge.cpp"));
     EXPECT_TRUE(fs::is_regular_file(multi / "macos" / "Info.plist"));
     EXPECT_TRUE(fs::is_regular_file(multi / "windows" / "app.manifest"));
     EXPECT_TRUE(fs::is_regular_file(multi / "windows" / "app.rc"));
     EXPECT_TRUE(fs::is_regular_file(multi / "linux" / "multiapp.desktop"));
     EXPECT_TRUE(fs::is_regular_file(multi / "web" / "index.html"));
+
+    const auto multi_main = cli::readAllText(multi / "src" / "main.cpp");
+    EXPECT_TRUE(multi_main.has_value());
+    EXPECT_TRUE(multi_main->find("class MultiAppApp final : public reflet::Application") != std::string::npos);
+    EXPECT_TRUE(multi_main->find("REFLET_APP(MultiAppApp)") != std::string::npos);
+    EXPECT_TRUE(multi_main->find("int main(") == std::string::npos);
 
     const auto multi_cm = cli::readAllText(multi / "CMakeLists.txt");
     const auto multi_bs = cli::readAllText(multi / "cmake" / "reflet_bootstrap.cmake");
@@ -746,8 +754,8 @@ namespace {
     EXPECT_TRUE(multi_cm->find("cmake/reflet_bootstrap.cmake") != std::string::npos);
     EXPECT_TRUE(multi_bs.has_value());
     EXPECT_TRUE(multi_bs->find("if(ANDROID)") != std::string::npos);
-    EXPECT_TRUE(multi_bs->find("add_library(MultiApp SHARED src/main.cpp src/android_bridge.cpp)") !=
-                std::string::npos);
+    EXPECT_TRUE(multi_bs->find("add_library(MultiApp SHARED src/main.cpp)") != std::string::npos);
+    EXPECT_TRUE(multi_bs->find("android_bridge.cpp") == std::string::npos);
     EXPECT_TRUE(multi_bs->find("elseif(EMSCRIPTEN)") != std::string::npos);
     EXPECT_TRUE(multi_bs->find("MACOSX_BUNDLE TRUE") != std::string::npos);
     const auto web_html = cli::readAllText(multi / "web" / "index.html");
@@ -774,12 +782,13 @@ namespace {
     const std::string single_toml = cli::pathToUtf8(single / "reflet.toml");
     EXPECT_TRUE(cli::runPlatformAddCommand(ctx, "android", single_toml) == 0);
     EXPECT_TRUE(fs::is_regular_file(single / "android" / "settings.gradle.kts"));
-    EXPECT_TRUE(fs::is_regular_file(single / "src" / "android_bridge.cpp"));
+    EXPECT_TRUE(fs::is_regular_file(single / "android" / "app" / "src" / "main" / "java" / "dev" / "reflet" /
+                                    "runtime" / "RefletActivity.kt"));
+    EXPECT_TRUE(!fs::exists(single / "src" / "android_bridge.cpp"));
     EXPECT_TRUE(cli::runPlatformListCommand(single_toml) == 0);
 
     EXPECT_TRUE(cli::runPlatformRemoveCommand("android", true, single_toml) == 0);
     EXPECT_TRUE(!fs::exists(single / "android"));
-    EXPECT_TRUE(!fs::exists(single / "src" / "android_bridge.cpp"));
 
     std::error_code ec;
     fs::remove_all(tmp, ec);
@@ -849,7 +858,7 @@ namespace {
     const auto after_sync_cm = cli::readAllText(cm_path);
     EXPECT_TRUE(after_sync_cm.has_value() && after_sync_cm->find("USER_CUSTOM_CMAKE") != std::string::npos);
 
-    // 4. Add android manifest user edit, then `platform update` must skip overwriting it
+    // 4. Add android manifest user edit outside managed region, then `platform update` keeps it
     const fs::path man_path = proj / "android" / "app" / "src" / "main" / "AndroidManifest.xml";
     const auto orig_man = cli::readAllText(man_path);
     EXPECT_TRUE(orig_man.has_value());
@@ -860,6 +869,71 @@ namespace {
 
     // 5. All bundled .inja templates render cleanly (smoke check on `reflet doctor`)
     EXPECT_TRUE(cli::runDoctorCommand(ctx, false, true) == 0 || cli::runDoctorCommand(ctx, false, true) == 1);
+
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+  }
+
+  void testIdentityRenameAndMigration() {
+    const fs::path tmp = makeTempDir("id_migrate");
+    cli::CliContext ctx;
+
+    cli::CreateOptions opts;
+    opts.name = "OldApp";
+    opts.parent_dir = cli::pathToUtf8(tmp);
+    opts.tmpl = "app";
+    opts.platforms = "android,linux,macos,windows,web";
+    opts.org = "com.example";
+    EXPECT_TRUE(cli::runCreateCommand(ctx, opts) == 0);
+
+    const fs::path proj = tmp / "OldApp";
+    const fs::path old_kt =
+        proj / "android" / "app" / "src" / "main" / "java" / "com" / "example" / "oldapp" / "MainActivity.kt";
+    EXPECT_TRUE(fs::is_regular_file(old_kt));
+    const auto orig_kt = cli::readAllText(old_kt);
+    EXPECT_TRUE(orig_kt.has_value());
+    EXPECT_TRUE(cli::writeAllText(old_kt, *orig_kt + "\n// CUSTOM_USER_KOTLIN\n"));
+
+    // Rename org, display name, version, version_code via `reflet project set`
+    cli::ProjectSetOptions sopt;
+    sopt.file = cli::pathToUtf8(proj / "reflet.toml");
+    sopt.name = "Renamed App";
+    sopt.org = "io.acme";
+    sopt.version = "2.3.4";
+    sopt.version_code = 42;
+    EXPECT_TRUE(cli::runProjectSetCommand(ctx, sopt) == 0);
+
+    // Old MainActivity.kt removed & empty com/example pruned; new io/acme/renamed_app/MainActivity.kt has user edit!
+    EXPECT_TRUE(!fs::exists(old_kt));
+    EXPECT_TRUE(!fs::exists(proj / "android" / "app" / "src" / "main" / "java" / "com"));
+    const fs::path new_kt =
+        proj / "android" / "app" / "src" / "main" / "java" / "io" / "acme" / "renamed_app" / "MainActivity.kt";
+    const auto migrated_kt = cli::readAllText(new_kt);
+    EXPECT_TRUE(migrated_kt.has_value());
+    EXPECT_TRUE(migrated_kt->find("package io.acme.renamed_app") != std::string::npos);
+    EXPECT_TRUE(migrated_kt->find("CUSTOM_USER_KOTLIN") != std::string::npos);
+
+    const auto gradle = cli::readAllText(proj / "android" / "app" / "build.gradle.kts");
+    EXPECT_TRUE(gradle.has_value());
+    EXPECT_TRUE(gradle->find("applicationId = \"io.acme.renamed_app\"") != std::string::npos);
+    EXPECT_TRUE(gradle->find("versionCode = 42") != std::string::npos);
+    EXPECT_TRUE(gradle->find("versionName = \"2.3.4\"") != std::string::npos);
+
+    const auto strings = cli::readAllText(proj / "android" / "app" / "src" / "main" / "res" / "values" / "strings.xml");
+    EXPECT_TRUE(strings.has_value() &&
+                strings->find("<string name=\"app_name\">Renamed App</string>") != std::string::npos);
+
+    const auto plist = cli::readAllText(proj / "macos" / "Info.plist");
+    EXPECT_TRUE(plist.has_value());
+    EXPECT_TRUE(plist->find("<string>Renamed App</string>") != std::string::npos);
+    EXPECT_TRUE(plist->find("<string>io.acme.renamed_app</string>") != std::string::npos);
+    EXPECT_TRUE(plist->find("<string>2.3.4</string>") != std::string::npos);
+    EXPECT_TRUE(plist->find("<string>42</string>") != std::string::npos);
+
+    const auto rc = cli::readAllText(proj / "windows" / "app.rc");
+    EXPECT_TRUE(rc.has_value());
+    EXPECT_TRUE(rc->find("FILEVERSION 2,3,4,42") != std::string::npos);
+    EXPECT_TRUE(rc->find("\"ProductName\", \"Renamed App\\0\"") != std::string::npos);
 
     std::error_code ec;
     fs::remove_all(tmp, ec);
@@ -879,6 +953,7 @@ int main() {
   testDiffApplyAndStaticCdn();
   testMultiplatformScaffolding();
   testFileTemplatesAndNonDestructiveUpdates();
+  testIdentityRenameAndMigration();
   testCliBinarySmoke();
 
   if (g_failures > 0) {

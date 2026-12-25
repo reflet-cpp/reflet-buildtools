@@ -61,11 +61,22 @@ namespace reflet::cli {
   };
 
   /// @brief Replaces matching `reflet:managed:<name>` marker spans in `existing` with spans from `rendered`.
-  /// Supports both `// >>> reflet:managed:<name> >>>` and `# >>> reflet:managed:<name> >>>`.
+  /// Supports `//`, `#`, and XML `<!-- ... -->` managed-region markers.
   /// @return true if at least one managed region in `rendered` matched a region in `existing`.
   [[nodiscard]] bool spliceManagedRegions(std::string_view existing,
                                           std::string_view rendered,
                                           std::string& out_spliced);
+
+  /// @brief Migrates an existing `MainActivity.kt` when the Android package name changes.
+  /// Preserves all custom Kotlin code outside the `package` statement and `nativeLibraryName`,
+  /// removes the old file, prunes empty parent package folders, and updates `lock`.
+  [[nodiscard]] bool migrateAndroidMainActivity(const std::filesystem::path& project_dir,
+                                                std::string_view new_pkg,
+                                                std::string_view new_lib_name,
+                                                ScaffoldLock& lock,
+                                                const ScaffoldWriteOptions& opts,
+                                                ScaffoldReport& report,
+                                                std::string& err_out);
 
   /// @brief Writes a scaffolded file according to its ownership policy, lockfile state, and write options.
   [[nodiscard]] bool writeScaffoldFile(const std::filesystem::path& project_dir,

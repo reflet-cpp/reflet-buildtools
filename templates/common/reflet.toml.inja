@@ -1,8 +1,10 @@
 [project]
 name = "{{ project_name }}"
 version = "0.1.0"
+version_code = 1
 template = "{{ tmpl }}"
 org = "{{ org }}"
+app_id = "{{ app_id }}"
 platforms = [{% for p in platforms %}{% if not loop.is_first %}, {% endif %}"{{ p }}"{% endfor %}]
 
 [engine]
@@ -18,6 +20,12 @@ blur_quality = "FAST"
 [kits]
 source = "{{ kit_source }}"
 enabled = [{% if length(kits) == 0 %}"NONE"{% else %}{% for k in kits %}{% if not loop.is_first %}, {% endif %}"{{ k }}"{% endfor %}{% endif %}]
+{% if has_android %}
+
+[android]
+min_sdk = 24
+abis = ["arm64-v8a"]
+{% endif %}
 {% if has_material %}
 
 [material]
@@ -34,7 +42,7 @@ system_fonts = false
 {% if assets_mode == "fpak" %}
 
 [assets.fpak]
-output = "${CMAKE_BINARY_DIR}/bin/{{ project_name }}.fpak"
+output = "${CMAKE_BINARY_DIR}/bin/{{ cmake_target }}.fpak"
 assets = ["assets"]
 preserve_dirs = true
 {% else if assets_mode == "embedded" %}

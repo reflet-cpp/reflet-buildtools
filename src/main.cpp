@@ -124,6 +124,7 @@ int main(int argc, char** argv) {
     std::string file{"reflet.toml"};
   } platform_args;
 
+  reflet::cli::ProjectSetOptions project_set_opts;
   reflet::cli::BuildOptions build_opts;
   reflet::cli::BuildOptions run_opts;
 
@@ -575,6 +576,21 @@ int main(int argc, char** argv) {
       exit_code =
           reflet::cli::runPlatformRemoveCommand(platform_args.spec, platform_args.delete_files, platform_args.file);
     });
+  }
+
+  // reflet project set
+  {
+    auto* proj = app.add_subcommand("project", "Manage project identity & metadata across all platforms");
+    proj->require_subcommand(1);
+
+    auto* pset = proj->add_subcommand("set", "Update name, org, app-id, version, or version-code and sync platforms");
+    pset->add_option("--name", project_set_opts.name, "Display name of the application");
+    pset->add_option("--org", project_set_opts.org, "Reverse-DNS organization prefix (e.g. com.acme)");
+    pset->add_option("--app-id", project_set_opts.app_id, "Explicit full application ID / bundle ID");
+    pset->add_option("--version", project_set_opts.version, "Semantic version string (e.g. 1.2.3)");
+    pset->add_option("--version-code", project_set_opts.version_code, "Monotonic integer build/version code");
+    pset->add_option("--file", project_set_opts.file, "Path to reflet.toml");
+    pset->callback([&]() { exit_code = reflet::cli::runProjectSetCommand(ctx, project_set_opts); });
   }
 
   // reflet build

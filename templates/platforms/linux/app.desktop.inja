@@ -1,6 +1,8 @@
 [Desktop Entry]
 Type=Application
+# >>> reflet:managed:identity >>>
 Name={{ project_name }}
-Exec={{ project_name }}
+Exec={{ cmake_target }}
+# <<< reflet:managed:identity <<<
 Terminal=false
 Categories=Graphics;Utility;

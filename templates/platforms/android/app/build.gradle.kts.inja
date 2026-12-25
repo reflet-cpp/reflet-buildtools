@@ -8,8 +8,8 @@ plugins {
 }
 
 android {
-  namespace = "{{ pkg }}"
   // >>> reflet:managed:sdk >>>
+  namespace = "{{ pkg }}"
   compileSdk = {{ compile_sdk }}
 {% if ndk_version != "" %}
   ndkVersion = "{{ ndk_version }}"
@@ -17,16 +17,16 @@ android {
   // <<< reflet:managed:sdk <<<
 
   defaultConfig {
+    // >>> reflet:managed:app_identity >>>
     applicationId = "{{ pkg }}"
-    minSdk = 24
-    // >>> reflet:managed:target_sdk >>>
+    minSdk = {{ min_sdk }}
     targetSdk = {{ target_sdk }}
-    // <<< reflet:managed:target_sdk <<<
-    versionCode = 1
-    versionName = "0.1.0"
+    versionCode = {{ version_code }}
+    versionName = "{{ version }}"
     ndk {
-      abiFilters += listOf("arm64-v8a")
+      abiFilters += listOf({% for abi in abis %}{% if not loop.is_first %}, {% endif %}"{{ abi }}"{% endfor %})
     }
+    // <<< reflet:managed:app_identity <<<
     externalNativeBuild {
       cmake {
         arguments += listOf("-DANDROID_STL=c++_shared")

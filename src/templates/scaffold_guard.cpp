@@ -35,10 +35,14 @@ namespace reflet::cli {
         const std::string_view trimmed = trimView(line);
 
         std::string_view prefix;
+        std::string_view suffix;
         if (trimmed.starts_with("// >>> reflet:managed:")) {
           prefix = "//";
         } else if (trimmed.starts_with("# >>> reflet:managed:")) {
           prefix = "#";
+        } else if (trimmed.starts_with("<!-- >>> reflet:managed:")) {
+          prefix = "<!--";
+          suffix = " -->";
         }
 
         if (!prefix.empty()) {
@@ -47,7 +51,8 @@ namespace reflet::cli {
           if (close_pos != std::string_view::npos) {
             const std::string_view name = trimView(after_tag.substr(0, close_pos));
             if (!name.empty()) {
-              const std::string end_tok = std::string(prefix) + " <<< reflet:managed:" + std::string(name) + " <<<";
+              const std::string end_tok =
+                  std::string(prefix) + " <<< reflet:managed:" + std::string(name) + " <<<" + std::string(suffix);
               std::size_t search = next_pos;
               while (search < text.size()) {
                 const std::size_t el_end = text.find('\n', search);
@@ -286,6 +291,113 @@ namespace reflet::cli {
       }
     }
     out_action = ScaffoldAction::SkippedUserModified;
+    return true;
+  }
+
+  bool migrateAndroidMainActivity(const fs::path& project_dir,
+                                  std::string_view new_pkg,
+                                  std::string_view new_lib_name,
+                                  ScaffoldLock& lock,
+                                  const ScaffoldWriteOptions& opts,
+                                  ScaffoldReport& report,
+                                  std::string& err_out) {
+    const fs::path java_root = project_dir / "android" / "app" / "src" / "main" / "java";
+    std::error_code ec;
+    if (!fs::is_directory(java_root, ec) || ec) {
+      return true;
+    }
+
+    std::string pkg_rel(new_pkg);
+    std::replace(pkg_rel.begin(), pkg_rel.end(), '.', '/');
+    const fs::path target_file = java_root / pkg_rel / "MainActivity.kt";
+
+    fs::path found_old;
+    for (const auto& entry : fs::recursive_directory_iterator(java_root, ec)) {
+      if (ec) {
+        ec.clear();
+        continue;
+      }
+      if (!entry.is_regular_file(ec) || ec) {
+        ec.clear();
+        continue;
+      }
+      const fs::path p = entry.path();
+      if (p.filename() != "MainActivity.kt") {
+        continue;
+      }
+      const std::string rel = pathToUtf8(fs::relative(p, java_root, ec));
+      if (rel.starts_with("dev/reflet/runtime/")) {
+        continue;
+      }
+      if (fs::weakly_canonical(p, ec) != fs::weakly_canonical(target_file, ec)) {
+        found_old = p;
+        break;
+      }
+    }
+
+    if (found_old.empty()) {
+      return true;
+    }
+
+    const auto existing = readAllText(found_old);
+    if (!existing.has_value()) {
+      err_out = "Failed reading existing MainActivity.kt for package migration: " + pathToUtf8(found_old);
+      return false;
+    }
+
+    // Rewrite only the `package ...` line and `override val nativeLibraryName: String = "..."` line.
+    std::string updated;
+    updated.reserve(existing->size() + 64u);
+    std::size_t pos = 0;
+    bool replaced_pkg = false;
+    while (pos <= existing->size()) {
+      const std::size_t nl = existing->find('\n', pos);
+      const std::size_t end = (nl == std::string::npos) ? existing->size() : nl;
+      std::string line = existing->substr(pos, end - pos);
+      const std::string_view trimmed = trimView(line);
+      if (!replaced_pkg && trimmed.starts_with("package ")) {
+        line = "package " + std::string(new_pkg);
+        replaced_pkg = true;
+      } else if (trimmed.starts_with("override val nativeLibraryName") && line.find('"') != std::string::npos) {
+        const std::size_t q1 = line.find('"');
+        const std::size_t q2 = line.find('"', q1 + 1);
+        if (q2 != std::string::npos) {
+          line.replace(q1 + 1, q2 - q1 - 1, new_lib_name);
+        }
+      }
+      updated += line;
+      if (nl != std::string::npos) {
+        updated.push_back('\n');
+        pos = nl + 1u;
+      } else {
+        break;
+      }
+    }
+
+    const std::string target_rel = pathToUtf8(fs::relative(target_file, project_dir, ec));
+    const std::string old_rel = pathToUtf8(fs::relative(found_old, project_dir, ec));
+    if (!opts.dry_run) {
+      fs::create_directories(target_file.parent_path(), ec);
+      if (ec || !writeAllText(target_file, updated)) {
+        err_out = "Failed writing migrated MainActivity.kt: " + pathToUtf8(target_file);
+        return false;
+      }
+      fs::remove(found_old, ec);
+      // Prune empty parent directories up to `java_root`.
+      fs::path dir = found_old.parent_path();
+      while (!dir.empty() && fs::weakly_canonical(dir, ec) != fs::weakly_canonical(java_root, ec)) {
+        std::error_code dec;
+        if (fs::is_empty(dir, dec) && !dec) {
+          fs::remove(dir, dec);
+          dir = dir.parent_path();
+        } else {
+          break;
+        }
+      }
+      lock.removeEntry(old_rel);
+      lock.recordHash(target_rel, updated);
+    }
+    report.record(target_rel, ScaffoldAction::Updated);
     return true;
   }
 

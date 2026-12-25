@@ -10,6 +10,7 @@
 #include <filesystem>
 #include <nlohmann/json.hpp>
 #include <system_error>
+#include <toml++/toml.hpp>
 
 namespace reflet::cli {
 
@@ -40,19 +41,35 @@ namespace reflet::cli {
       return out;
     }
 
-    std::string orgToJniPrefix(std::string_view pkg) {
-      std::string out;
-      out.reserve(pkg.size() + 4u);
-      for (const char c : pkg) {
-        if (c == '.') {
-          out.push_back('_');
-        } else if (c == '_') {
-          out += "_1";
+    std::string resolveEffectiveAppId(const PlatformScaffoldOptions& opts) {
+      if (!opts.app_id.empty()) {
+        return opts.app_id;
+      }
+      return opts.org + "." + sanitizePkgSegment(opts.name);
+    }
+
+    std::string formatVersionComma(std::string_view version, int version_code) {
+      int parts[4] = {0, 0, 0, std::max(0, version_code)};
+      int idx = 0;
+      int cur = 0;
+      bool in_num = false;
+      for (const char ch : version) {
+        if (ch >= '0' && ch <= '9') {
+          cur = cur * 10 + (ch - '0');
+          in_num = true;
+        } else if (ch == '.' && idx < 3) {
+          parts[idx++] = cur;
+          cur = 0;
+          in_num = false;
         } else {
-          out.push_back(c);
+          break;
         }
       }
-      return out;
+      if (in_num && idx < 3) {
+        parts[idx] = cur;
+      }
+      return std::to_string(parts[0]) + "," + std::to_string(parts[1]) + "," + std::to_string(parts[2]) + "," +
+             std::to_string(parts[3]);
     }
 
     bool isNumericDotted(std::string_view s) noexcept {
@@ -209,7 +226,8 @@ namespace reflet::cli {
                          const ScaffoldWriteOptions& write_opts,
                          ScaffoldReport& report,
                          std::string& err_out) {
-      if (opts.gradle_version.empty() || opts.agp_version.empty()) {
+      const bool has_gradle = !opts.gradle_version.empty() && !opts.agp_version.empty();
+      if (!has_gradle) {
         err_out = "Missing resolved Gradle/AGP versions (check reflet-registry/toolchains.json or network access).";
         return false;
       }
@@ -229,26 +247,34 @@ namespace reflet::cli {
       }
 
       const std::string slug = sanitizePkgSegment(opts.name);
-      const std::string pkg = opts.org + "." + slug;
+      const std::string pkg = resolveEffectiveAppId(opts);
       const std::string pkg_path = orgToPath(pkg);
-      const std::string jni_pkg = orgToJniPrefix(pkg);
       const std::string lib_name = projectSlug(opts.name);
       const std::string sdk_dir = detectAndroidSdkDir();
-      const int compile_sdk = detectAndroidCompileSdk(sdk_dir);
+      const int compile_sdk = (opts.android_compile_sdk_override > 0) ? opts.android_compile_sdk_override
+                                                                      : detectAndroidCompileSdk(sdk_dir);
+      const int target_sdk = (opts.android_target_sdk_override > 0) ? opts.android_target_sdk_override : compile_sdk;
+      const int min_sdk = std::max(21, opts.android_min_sdk);
       const std::string cmake_ver = detectAndroidCmakeVersion(sdk_dir);
       const std::string ndk_ver = detectAndroidNdkVersion(sdk_dir);
+      const std::vector<std::string> abis =
+          opts.android_abis.empty() ? std::vector<std::string>{"arm64-v8a"} : opts.android_abis;
 
       json ctx = {
           {"project_name", opts.name},
           {"slug", slug},
           {"org", opts.org},
           {"pkg", pkg},
+          {"app_id", pkg},
           {"pkg_path", pkg_path},
-          {"jni_pkg", jni_pkg},
           {"lib_name", lib_name},
+          {"version", opts.version.empty() ? "0.1.0" : opts.version},
+          {"version_code", std::max(1, opts.version_code)},
           {"ota", opts.ota},
           {"compile_sdk", compile_sdk},
-          {"target_sdk", compile_sdk},
+          {"target_sdk", target_sdk},
+          {"min_sdk", min_sdk},
+          {"abis", abis},
           {"ndk_version", ndk_ver},
           {"cmake_version", cmake_ver},
           {"gradle_version", opts.gradle_version},
@@ -257,6 +283,11 @@ namespace reflet::cli {
           {"kotlin_version", opts.kotlin_version},
           {"agp_builtin_kotlin", agp_builtin_kotlin},
       };
+
+      // Migrate MainActivity.kt cleanly before rendering if `org`/`app_id` changed.
+      if (!migrateAndroidMainActivity(project_dir, pkg, lib_name, lock, write_opts, report, err_out)) {
+        return false;
+      }
 
       struct FileSpec {
         const char* tpl;
@@ -274,17 +305,26 @@ namespace reflet::cli {
           {"platforms/android/gradle/wrapper/gradle-wrapper.properties.inja",
            "android/gradle/wrapper/gradle-wrapper.properties", ScaffoldPolicy::ManagedRegions},
           {"platforms/android/app/src/main/AndroidManifest.xml.inja", "android/app/src/main/AndroidManifest.xml",
-           ScaffoldPolicy::UserOwned},
+           ScaffoldPolicy::ManagedRegions},
           {"platforms/android/app/src/main/res/values/strings.xml.inja", "android/app/src/main/res/values/strings.xml",
-           ScaffoldPolicy::UserOwned},
+           ScaffoldPolicy::ManagedRegions},
           {"platforms/android/app/src/main/res/values/styles.xml.inja", "android/app/src/main/res/values/styles.xml",
            ScaffoldPolicy::UserOwned},
+          {"platforms/android/app/src/main/java/dev/reflet/runtime/RefletActivity.kt.inja",
+           "android/app/src/main/java/dev/reflet/runtime/RefletActivity.kt", ScaffoldPolicy::Generated},
           {"platforms/android/app/src/main/java/MainActivity.kt.inja",
            "android/app/src/main/java/" + pkg_path + "/MainActivity.kt", ScaffoldPolicy::UserOwned},
-          {"platforms/android/src/android_bridge.cpp.inja", "src/android_bridge.cpp", ScaffoldPolicy::UserOwned},
       };
 
       for (const auto& s : specs) {
+        if (s.tpl == std::string_view("platforms/android/app/src/main/java/MainActivity.kt.inja")) {
+          // Never overwrite an existing user MainActivity.kt (migration above already handled package renames).
+          std::error_code mec;
+          if (!write_opts.force && fs::is_regular_file(project_dir / s.out, mec) && !mec) {
+            report.record(s.out, ScaffoldAction::Unchanged);
+            continue;
+          }
+        }
         if (!renderAndWrite(project_dir, s.tpl, s.out, ctx, s.policy, lock, write_opts, report, err_out)) {
           return false;
         }
@@ -324,6 +364,22 @@ namespace reflet::cli {
       }
     }
     return out.empty() ? "app" : out;
+  }
+
+  std::string cmakeTargetName(std::string_view name) {
+    std::string out;
+    out.reserve(name.size());
+    for (const unsigned char c : name) {
+      if (std::isalnum(c) || c == '_') {
+        out.push_back(static_cast<char>(c));
+      } else if (!out.empty() && out.back() != '_') {
+        out.push_back('_');
+      }
+    }
+    if (out.empty() || !std::isalpha(static_cast<unsigned char>(out.front()))) {
+      out = "App_" + out;
+    }
+    return out;
   }
 
   bool parsePlatformList(std::string_view spec, std::vector<std::string>& out, std::string& err_out) {
@@ -386,24 +442,37 @@ namespace reflet::cli {
                         ScaffoldReport& report,
                         std::string& err_out) {
     const std::string slug = projectSlug(opts.name);
-    const json ctx = {{"project_name", opts.name}, {"slug", slug}, {"org", opts.org}};
+    const std::string target = opts.cmake_target.empty() ? cmakeTargetName(opts.name) : opts.cmake_target;
+    const std::string app_id = resolveEffectiveAppId(opts);
+    const std::string version = opts.version.empty() ? "0.1.0" : opts.version;
+    const int ver_code = std::max(1, opts.version_code);
+    const json ctx = {
+        {"project_name", opts.name},
+        {"cmake_target", target},
+        {"slug", slug},
+        {"org", opts.org},
+        {"app_id", app_id},
+        {"version", version},
+        {"version_code", ver_code},
+        {"ver_comma", formatVersionComma(version, ver_code)},
+    };
 
     if (platform == "android") {
       return scaffoldAndroid(project_dir, opts, lock, write_opts, report, err_out);
     }
     if (platform == "macos") {
       return renderAndWrite(project_dir, "platforms/macos/Info.plist.inja", "macos/Info.plist", ctx,
-                            ScaffoldPolicy::UserOwned, lock, write_opts, report, err_out);
+                            ScaffoldPolicy::ManagedRegions, lock, write_opts, report, err_out);
     }
     if (platform == "windows") {
       return renderAndWrite(project_dir, "platforms/windows/app.manifest.inja", "windows/app.manifest", ctx,
                             ScaffoldPolicy::UserOwned, lock, write_opts, report, err_out) &&
              renderAndWrite(project_dir, "platforms/windows/app.rc.inja", "windows/app.rc", ctx,
-                            ScaffoldPolicy::UserOwned, lock, write_opts, report, err_out);
+                            ScaffoldPolicy::ManagedRegions, lock, write_opts, report, err_out);
     }
     if (platform == "linux") {
       return renderAndWrite(project_dir, "platforms/linux/app.desktop.inja", "linux/" + slug + ".desktop", ctx,
-                            ScaffoldPolicy::UserOwned, lock, write_opts, report, err_out);
+                            ScaffoldPolicy::ManagedRegions, lock, write_opts, report, err_out);
     }
     if (platform == "web") {
       return renderAndWrite(project_dir, "platforms/web/index.html.inja", "web/index.html", ctx,
@@ -411,6 +480,70 @@ namespace reflet::cli {
     }
     err_out = "Unsupported platform: " + std::string(platform);
     return false;
+  }
+
+  bool syncPlatformIdentitiesFromToml(const CliContext& ctx, const fs::path& toml_path, std::string& err_out) {
+    toml::table doc;
+    if (!loadTomlFile(toml_path, doc, err_out)) {
+      return false;
+    }
+    const fs::path proj_dir = toml_path.parent_path().empty() ? fs::path(".") : toml_path.parent_path();
+
+    PlatformScaffoldOptions sopts;
+    sopts.name = doc.at_path("project.name").value_or(std::string("app"));
+    sopts.cmake_target = cmakeTargetName(sopts.name);
+    sopts.org = doc.at_path("project.org").value_or(std::string("com.example"));
+    sopts.app_id = doc.at_path("project.app_id").value_or(std::string(""));
+    sopts.version = doc.at_path("project.version").value_or(std::string("0.1.0"));
+    sopts.version_code = static_cast<int>(doc.at_path("project.version_code").value_or<int64_t>(1));
+    sopts.ota = doc.at_path("patch.enabled").value_or(false);
+    sopts.android_min_sdk = static_cast<int>(doc.at_path("android.min_sdk").value_or<int64_t>(24));
+    sopts.android_compile_sdk_override = static_cast<int>(doc.at_path("android.compile_sdk").value_or<int64_t>(0));
+    sopts.android_target_sdk_override = static_cast<int>(doc.at_path("android.target_sdk").value_or<int64_t>(0));
+    if (const auto* arr = doc.at_path("android.abis").as_array()) {
+      for (const auto& elem : *arr) {
+        if (auto s = elem.value<std::string>()) {
+          sopts.android_abis.push_back(*s);
+        }
+      }
+    }
+
+    ScaffoldLock lock;
+    lock.load(proj_dir);
+    ScaffoldWriteOptions wopts;
+    wopts.is_update = true;
+    ScaffoldReport report;
+    std::error_code ec;
+
+    if (fs::is_directory(proj_dir / "android", ec) && !ec) {
+      const AndroidToolchainVersions tv = resolveAndroidToolchainVersions(ctx, false);
+      sopts.gradle_version = doc.at_path("android.gradle_version").value_or(tv.gradle_version);
+      sopts.gradle_download_url = tv.gradle_download_url;
+      if (sopts.gradle_version != tv.gradle_version || sopts.gradle_download_url.empty()) {
+        ToolchainCatalog cat;
+        if (loadToolchainCatalog(ctx, cat, false) && !cat.gradle_dist_template.empty()) {
+          sopts.gradle_download_url = cat.gradle_dist_template;
+          const std::string token = "{version}";
+          if (const std::size_t pos = sopts.gradle_download_url.find(token); pos != std::string::npos) {
+            sopts.gradle_download_url.replace(pos, token.size(), sopts.gradle_version);
+          }
+        }
+      }
+      sopts.agp_version = doc.at_path("android.agp_version").value_or(tv.agp_version);
+      sopts.kotlin_version = doc.at_path("android.kotlin_version").value_or(tv.kotlin_version);
+      if (!scaffoldAndroid(proj_dir, sopts, lock, wopts, report, err_out)) {
+        return false;
+      }
+    }
+    for (const char* p : {"macos", "windows", "linux"}) {
+      ec.clear();
+      if (fs::is_directory(proj_dir / p, ec) && !ec) {
+        if (!scaffoldPlatform(proj_dir, p, sopts, lock, wopts, report, err_out)) {
+          return false;
+        }
+      }
+    }
+    return lock.save(proj_dir, err_out);
   }
 
   bool removePlatformFiles(const fs::path& project_dir, std::string_view platform, std::string& err_out) {

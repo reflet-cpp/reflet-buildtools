@@ -20,4 +20,16 @@ namespace reflet::cli {
                                              bool force = false,
                                              bool dry_run = false);
 
+  struct ProjectSetOptions {
+    std::string file{"reflet.toml"};
+    std::string name{};
+    std::string org{};
+    std::string app_id{};
+    std::string version{};
+    int version_code{0};
+  };
+
+  /// @brief Updates project identity fields in `reflet.toml`, syncs CMake bootstrap and all platform identities.
+  [[nodiscard]] int runProjectSetCommand(const CliContext& ctx, const ProjectSetOptions& opts);
+
 }  // namespace reflet::cli

@@ -1,5 +1,7 @@
 #include "commands/platform_command.h"
 
+#include "commands/config_command.h"
+#include "commands/create_command.h"
 #include "commands/platform_scaffold.h"
 #include "github/toolchain_versions.h"
 #include "platform/paths.h"
@@ -54,6 +56,26 @@ namespace reflet::cli {
         return false;
       }
       return true;
+    }
+
+    void populateCommonOptions(const toml::table& doc, PlatformScaffoldOptions& sopts) {
+      sopts.name = doc.at_path("project.name").value_or(std::string("app"));
+      sopts.cmake_target = cmakeTargetName(sopts.name);
+      sopts.org = doc.at_path("project.org").value_or(std::string("com.example"));
+      sopts.app_id = doc.at_path("project.app_id").value_or(std::string(""));
+      sopts.version = doc.at_path("project.version").value_or(std::string("0.1.0"));
+      sopts.version_code = static_cast<int>(doc.at_path("project.version_code").value_or<int64_t>(1));
+      sopts.ota = doc.at_path("patch.enabled").value_or(false);
+      sopts.android_min_sdk = static_cast<int>(doc.at_path("android.min_sdk").value_or<int64_t>(24));
+      sopts.android_compile_sdk_override = static_cast<int>(doc.at_path("android.compile_sdk").value_or<int64_t>(0));
+      sopts.android_target_sdk_override = static_cast<int>(doc.at_path("android.target_sdk").value_or<int64_t>(0));
+      if (const auto* arr = doc.at_path("android.abis").as_array()) {
+        for (const auto& elem : *arr) {
+          if (auto s = elem.value<std::string>()) {
+            sopts.android_abis.push_back(*s);
+          }
+        }
+      }
     }
 
     void populateAndroidOptions(const CliContext& ctx,
@@ -115,9 +137,7 @@ namespace reflet::cli {
     }
 
     PlatformScaffoldOptions sopts;
-    sopts.name = doc.at_path("project.name").value_or(std::string("app"));
-    sopts.org = doc.at_path("project.org").value_or(std::string("com.example"));
-    sopts.ota = doc.at_path("patch.enabled").value_or(false);
+    populateCommonOptions(doc, sopts);
     AndroidToolchainVersions tv;
     if (std::find(requested.begin(), requested.end(), "android") != requested.end()) {
       populateAndroidOptions(ctx, doc, false, sopts, tv);
@@ -200,9 +220,7 @@ namespace reflet::cli {
     }
 
     PlatformScaffoldOptions sopts;
-    sopts.name = doc.at_path("project.name").value_or(std::string("app"));
-    sopts.org = doc.at_path("project.org").value_or(std::string("com.example"));
-    sopts.ota = doc.at_path("patch.enabled").value_or(false);
+    populateCommonOptions(doc, sopts);
     AndroidToolchainVersions tv;
     if (std::find(requested.begin(), requested.end(), "android") != requested.end()) {
       populateAndroidOptions(ctx, doc, true, sopts, tv);
@@ -236,6 +254,54 @@ namespace reflet::cli {
                 report.patched.size(), report.updated.size(), report.unchanged.size(), report.skipped.size());
     report.printSummary();
     return 0;
+  }
+
+  int runProjectSetCommand(const CliContext& /*ctx*/, const ProjectSetOptions& opts) {
+    const fs::path toml_path(opts.file);
+    toml::table doc;
+    std::string err;
+    if (!loadTomlFile(toml_path, doc, err)) {
+      std::fprintf(stderr, "ERROR: %s\n", err.c_str());
+      return 1;
+    }
+    if (!doc.contains("project")) {
+      doc.insert("project", toml::table{});
+    }
+    auto* proj = doc["project"].as_table();
+    if (!proj) {
+      std::fprintf(stderr, "ERROR: [project] in %s is not a TOML table.\n", pathToUtf8(toml_path).c_str());
+      return 1;
+    }
+    if (!opts.name.empty()) {
+      proj->insert_or_assign("name", opts.name);
+    }
+    if (!opts.org.empty()) {
+      proj->insert_or_assign("org", opts.org);
+    }
+    if (!opts.app_id.empty()) {
+      proj->insert_or_assign("app_id", opts.app_id);
+    } else if (!opts.name.empty() || !opts.org.empty()) {
+      const std::string cur_org = doc.at_path("project.org").value_or(std::string("com.example"));
+      const std::string cur_name = doc.at_path("project.name").value_or(std::string("app"));
+      proj->insert_or_assign("app_id", cur_org + "." + projectSlug(cur_name));
+    }
+    if (!opts.version.empty()) {
+      proj->insert_or_assign("version", opts.version);
+    }
+    if (opts.version_code > 0) {
+      proj->insert_or_assign("version_code", static_cast<int64_t>(opts.version_code));
+    }
+
+    std::ostringstream oss;
+    oss << doc << "\n";
+    if (!writeAllText(toml_path, oss.str())) {
+      std::fprintf(stderr, "ERROR: Failed to write %s\n", pathToUtf8(toml_path).c_str());
+      return 1;
+    }
+
+    const fs::path proj_dir = toml_path.parent_path().empty() ? fs::path(".") : toml_path.parent_path();
+    const fs::path cfg_out = proj_dir / "reflet.config.cmake";
+    return runConfigSyncCommand(toml_path, cfg_out);
   }
 
 }  // namespace reflet::cli

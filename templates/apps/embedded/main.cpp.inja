@@ -1,37 +1,21 @@
-#if !defined(__ANDROID__)
-#include <reflet_graphics/rendering/resources/shader.h>
-#include <reflet_windowing/base/native_window.h>
+#include <reflet_windowing/app/app_entry.h>
 
-#include <cstdio>
-
-int main() {
-  using namespace reflet;
-
-  NativeWindow window;
-  if (!window.open("{{ project_name }}", 480, 320, GraphicsApi::Auto)) {
-    std::fprintf(stderr, "Failed to open window.\n");
-    return 1;
+class {{ cmake_target }}App final : public reflet::Application {
+ public:
+  reflet::AppConfig configure() const override {
+    return {
+        .title = "{{ project_name }}",
+        .app_id = "{{ app_id }}",
+        .width = 480,
+        .height = 320,
+        .default_font = false,
+    };
   }
 
-  ShaderCache shaders;
-  Canvas canvas;
-  if (!shaders.initialize() ||
-      !canvas.initialize(static_cast<uint16_t>(window.width()),
-                         static_cast<uint16_t>(window.height()), &shaders, nullptr)) {
-    std::fprintf(stderr, "Failed to initialize Reflet.\n");
-    return 1;
+  void onDraw(reflet::Canvas& canvas) override {
+    using namespace reflet;
+    canvas.color("#101418"_color).rect(bounds());
   }
+};
 
-  while (window.isRunning()) {
-    window.waitEvents(100);
-    canvas.beginFrame(0, static_cast<uint16_t>(window.width()),
-                      static_cast<uint16_t>(window.height()));
-    canvas.color("#101418"_color)
-        .roundedRect(Bounds(0.f, 0.f, static_cast<float>(window.width()),
-                            static_cast<float>(window.height())), 0.f);
-    canvas.endFrame();
-    bgfx::frame();
-  }
-  return 0;
-}
-#endif
+REFLET_APP({{ cmake_target }}App)

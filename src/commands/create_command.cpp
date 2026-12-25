@@ -119,6 +119,10 @@ namespace reflet::cli {
 
     const fs::path project_dir = toml_path.parent_path().empty() ? fs::path(".") : toml_path.parent_path();
     const std::string project_name = doc.at_path("project.name").value_or(std::string("app"));
+    const std::string target_name = cmakeTargetName(project_name);
+    const std::string org = doc.at_path("project.org").value_or(std::string("com.example"));
+    const std::string app_id = doc.at_path("project.app_id").value_or(org + "." + projectSlug(project_name));
+    const std::string app_version = doc.at_path("project.version").value_or(std::string("0.1.0"));
     const std::string kit_source = doc.at_path("kits.source").value_or(std::string("local"));
 
     std::vector<std::string> kits;
@@ -147,7 +151,10 @@ namespace reflet::cli {
 
     const json tctx = {
         {"project_name", project_name},
+        {"cmake_target", target_name},
         {"slug", projectSlug(project_name)},
+        {"app_id", app_id},
+        {"app_version", app_version},
         {"kit_source", kit_source},
         {"reflet_path", replaceAll(reflet_path, "\\", "/")},
         {"engine_repo", tc_catalog.engine_repo},
@@ -241,8 +248,11 @@ namespace reflet::cli {
       return 1;
     }
     const bool has_web = std::find(platforms.begin(), platforms.end(), "web") != platforms.end();
+    const bool has_android = std::find(platforms.begin(), platforms.end(), "android") != platforms.end();
     const bool has_material =
         std::any_of(kits.begin(), kits.end(), [](const std::string& k) { return toLowerAscii(k) == "material"; });
+    const std::string target_name = cmakeTargetName(opts.name);
+    const std::string app_id = opts.org + "." + projectSlug(opts.name);
 
     std::string material_default_kit = "MaterialExpressiveKit";
     std::string material_scheme = "kExpressiveLightScheme";
@@ -262,11 +272,15 @@ namespace reflet::cli {
 
     const json tctx = {
         {"project_name", opts.name},
+        {"cmake_target", target_name},
         {"slug", projectSlug(opts.name)},
         {"tmpl", opts.tmpl},
         {"org", opts.org},
+        {"app_id", app_id},
+        {"app_version", "0.1.0"},
         {"platforms", platforms},
         {"has_web", has_web},
+        {"has_android", has_android},
         {"kit_source", opts.kit_source},
         {"kits", kits},
         {"has_material", has_material},
@@ -337,7 +351,11 @@ namespace reflet::cli {
 
     PlatformScaffoldOptions sopts;
     sopts.name = opts.name;
+    sopts.cmake_target = target_name;
     sopts.org = opts.org;
+    sopts.app_id = app_id;
+    sopts.version = "0.1.0";
+    sopts.version_code = 1;
     sopts.ota = opts.ota;
     if (std::find(platforms.begin(), platforms.end(), "android") != platforms.end()) {
       const AndroidToolchainVersions tv = resolveAndroidToolchainVersions(ctx, false);

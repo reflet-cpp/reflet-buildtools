@@ -2,14 +2,16 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <!-- >>> reflet:managed:identity >>> -->
   <key>CFBundleName</key>
   <string>{{ project_name }}</string>
   <key>CFBundleIdentifier</key>
-  <string>{{ org }}.{{ slug }}</string>
+  <string>{{ app_id }}</string>
   <key>CFBundleVersion</key>
-  <string>0.1.0</string>
+  <string>{{ version_code }}</string>
   <key>CFBundleShortVersionString</key>
-  <string>0.1.0</string>
+  <string>{{ version }}</string>
+  <!-- <<< reflet:managed:identity <<< -->
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>NSHighResolutionCapable</key>
