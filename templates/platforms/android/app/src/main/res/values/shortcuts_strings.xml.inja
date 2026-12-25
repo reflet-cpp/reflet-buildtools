@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+{% for sc in shortcuts %}
+  <string name="shortcut_{{ sc.res_key }}_short">{{ sc.short_label_xml }}</string>
+  <string name="shortcut_{{ sc.res_key }}_long">{{ sc.long_label_xml }}</string>
+{% endfor %}
+</resources>

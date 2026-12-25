@@ -4,8 +4,8 @@
   <shortcut
       android:shortcutId="{{ sc.id }}"
       android:enabled="true"
-      android:shortcutShortLabel="{{ sc.short_label }}"
-      android:shortcutLongLabel="{{ sc.long_label }}"{% if sc.icon != "" %}
+      android:shortcutShortLabel="@string/shortcut_{{ sc.res_key }}_short"
+      android:shortcutLongLabel="@string/shortcut_{{ sc.res_key }}_long"{% if sc.icon != "" %}
       android:icon="@drawable/{{ sc.icon }}"{% endif %}>
     <intent
         android:action="android.intent.action.VIEW"

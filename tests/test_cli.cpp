@@ -1164,11 +1164,16 @@ namespace {
     EXPECT_TRUE(man.has_value() && man->find("android.app.shortcuts") != std::string::npos);
 
     const auto sc_xml = cli::readAllText(proj / "android" / "app" / "src" / "main" / "res" / "xml" / "shortcuts.xml");
+    const auto sc_str =
+        cli::readAllText(proj / "android" / "app" / "src" / "main" / "res" / "values" / "shortcuts_strings.xml");
     EXPECT_TRUE(sc_xml.has_value() && sc_xml->find("android:shortcutId=\"new_doc\"") != std::string::npos &&
-                sc_xml->find("android:shortcutShortLabel=\"New\"") != std::string::npos &&
+                sc_xml->find("android:shortcutShortLabel=\"@string/shortcut_new_doc_short\"") != std::string::npos &&
+                sc_xml->find("android:shortcutLongLabel=\"@string/shortcut_new_doc_long\"") != std::string::npos &&
                 sc_xml->find("android:value=\"/new\"") != std::string::npos &&
                 sc_xml->find("android:icon=\"@drawable/ic_new\"") != std::string::npos &&
                 sc_xml->find("android:shortcutId=\"recent\"") != std::string::npos);
+    EXPECT_TRUE(sc_str.has_value() &&
+                sc_str->find("<string name=\"shortcut_new_doc_short\">New</string>") != std::string::npos);
 
     const auto activity_kt =
         cli::readAllText(proj / "android" / "app" / "src" / "main" / "java" / "dev" / "reflet" / "runtime" /

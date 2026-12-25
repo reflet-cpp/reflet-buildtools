@@ -199,16 +199,65 @@ namespace reflet::cli {
       return best;
     }
 
+    std::string xmlEscape(std::string_view input) {
+      std::string out;
+      out.reserve(input.size());
+      for (const char ch : input) {
+        switch (ch) {
+          case '&':
+            out += "&amp;";
+            break;
+          case '<':
+            out += "&lt;";
+            break;
+          case '>':
+            out += "&gt;";
+            break;
+          case '"':
+            out += "&quot;";
+            break;
+          case '\'':
+            out += "\\'";
+            break;
+          default:
+            out.push_back(ch);
+            break;
+        }
+      }
+      return out;
+    }
+
+    std::string sanitizeResourceKey(std::string_view input) {
+      std::string out;
+      out.reserve(input.size());
+      for (const unsigned char c : input) {
+        if (std::isalnum(c)) {
+          out.push_back(static_cast<char>(std::tolower(c)));
+        } else {
+          out.push_back('_');
+        }
+      }
+      if (out.empty()) {
+        out = "item";
+      }
+      return out;
+    }
+
     json buildShortcutsJson(const std::vector<ShortcutItem>& shortcuts) {
       json arr = json::array();
       for (const auto& sc : shortcuts) {
         if (sc.id.empty()) {
           continue;
         }
+        const std::string short_label = sc.short_label.empty() ? sc.id : sc.short_label;
+        const std::string long_label = sc.long_label.empty() ? short_label : sc.long_label;
         arr.push_back({
             {"id", sc.id},
-            {"short_label", sc.short_label.empty() ? sc.id : sc.short_label},
-            {"long_label", sc.long_label.empty() ? (sc.short_label.empty() ? sc.id : sc.short_label) : sc.long_label},
+            {"res_key", sanitizeResourceKey(sc.id)},
+            {"short_label", short_label},
+            {"long_label", long_label},
+            {"short_label_xml", xmlEscape(short_label)},
+            {"long_label_xml", xmlEscape(long_label)},
             {"route", sc.route},
             {"icon", sc.icon},
         });
@@ -377,6 +426,11 @@ namespace reflet::cli {
       }
 
       if (has_shortcuts) {
+        if (!renderAndWrite(project_dir, "platforms/android/app/src/main/res/values/shortcuts_strings.xml.inja",
+                            "android/app/src/main/res/values/shortcuts_strings.xml", ctx, ScaffoldPolicy::Generated,
+                            lock, write_opts, report, err_out)) {
+          return false;
+        }
         if (!renderAndWrite(project_dir, "platforms/android/app/src/main/res/xml/shortcuts.xml.inja",
                             "android/app/src/main/res/xml/shortcuts.xml", ctx, ScaffoldPolicy::Generated, lock,
                             write_opts, report, err_out)) {
