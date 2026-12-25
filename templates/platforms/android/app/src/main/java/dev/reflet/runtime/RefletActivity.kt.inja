@@ -83,6 +83,19 @@ private class RefletSurfaceView(
         }
         return super.deleteSurroundingText(beforeLength, afterLength)
       }
+
+      override fun performEditorAction(actionCode: Int): Boolean {
+        sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ENTER))
+        sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ENTER))
+        if (actionCode == EditorInfo.IME_ACTION_DONE ||
+          actionCode == EditorInfo.IME_ACTION_GO ||
+          actionCode == EditorInfo.IME_ACTION_SEARCH
+        ) {
+          val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+          imm?.hideSoftInputFromWindow(windowToken, 0)
+        }
+        return true
+      }
     }
   }
 }
