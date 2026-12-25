@@ -35,6 +35,9 @@ jobs:
       REFLET_GIT_ORG: reflet-cpp
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          token: ${{ secrets.REFLET_REPO_TOKEN || github.token }}
 
       - name: Configure MSVC environment
         if: runner.os == 'Windows'

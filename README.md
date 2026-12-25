@@ -1,5 +1,7 @@
 # reflet-cli
 
+[![CI](https://github.com/reflet-cpp/reflet-cli/actions/workflows/ci.yml/badge.svg)](https://github.com/reflet-cpp/reflet-cli/actions/workflows/ci.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/reflet-cpp/reflet-cli/badge)](https://scorecard.dev/viewer/?uri=github.com/reflet-cpp/reflet-cli) [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
+
 Standalone C++23 toolchain for creating, configuring, packaging, subsetting, and OTA-patching **Reflet** applications. Zero Python required, zero GPU/bgfx dependencies, and cross-platform (Linux, Windows, macOS).
 
 ## Architecture
