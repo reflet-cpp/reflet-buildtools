@@ -1,7 +1,10 @@
 #include "commands/assets_command.h"
 
+#include "assets/icon_generator.h"
 #include "assets/icon_scanner.h"
 #include "assets/subsetter.h"
+#include "commands/config_command.h"
+#include "commands/platform_scaffold.h"
 #include "github/registry.h"
 #include "github/upstream.h"
 #include "platform/paths.h"
@@ -164,6 +167,89 @@ namespace reflet::cli {
 
   int runAssetsCleanCommand(const CliContext& ctx, const std::string& dir) {
     return upstreamCleanAssets(ctx, std::filesystem::path(dir));
+  }
+
+  int runAssetsIconsCommand(const CliContext& ctx, const AssetsIconsOptions& opts) {
+    namespace fs = std::filesystem;
+    const fs::path project_dir = opts.project_dir.empty() ? fs::path(".") : fs::path(opts.project_dir);
+    const fs::path toml_path =
+        fs::path(opts.config_file).is_absolute() ? fs::path(opts.config_file) : (project_dir / opts.config_file);
+
+    IconGenOptions gopts;
+    gopts.project_dir = project_dir;
+    gopts.background_hex = opts.background;
+    if (!opts.source.empty()) {
+      gopts.source_png = opts.source;
+    }
+    if (!opts.monochrome.empty()) {
+      gopts.monochrome_png = opts.monochrome;
+    }
+
+    std::error_code ec;
+    const bool has_toml = fs::is_regular_file(toml_path, ec) && !ec;
+    if (has_toml) {
+      toml::table doc;
+      std::string err;
+      if (loadTomlFile(toml_path, doc, err)) {
+        if (auto n = doc.at_path("project.name").value<std::string>()) {
+          gopts.app_name = *n;
+          gopts.slug = projectSlug(*n);
+        }
+        if (gopts.source_png.empty()) {
+          if (auto s = doc.at_path("assets.icon.source").value<std::string>()) {
+            const fs::path sp(*s);
+            gopts.source_png = sp.is_absolute() ? sp : (project_dir / sp);
+          }
+        }
+        if (gopts.monochrome_png.empty()) {
+          if (auto m = doc.at_path("assets.icon.monochrome").value<std::string>()) {
+            const fs::path mp(*m);
+            gopts.monochrome_png = mp.is_absolute() ? mp : (project_dir / mp);
+          }
+        }
+        if (opts.background == "#1E293B") {
+          if (auto bg = doc.at_path("assets.icon.background").value<std::string>()) {
+            gopts.background_hex = *bg;
+          }
+        }
+        if (auto tc = doc.at_path("web.theme_color").value<std::string>()) {
+          gopts.theme_color = *tc;
+        }
+      }
+    }
+
+    if (gopts.source_png.empty()) {
+      std::fprintf(stderr, "ERROR: --source <icon.png> is required (or set [assets.icon].source in reflet.toml).\n");
+      return 1;
+    }
+    if (!opts.platforms.empty()) {
+      std::string perr;
+      if (!parsePlatformList(opts.platforms, gopts.platforms, perr)) {
+        std::fprintf(stderr, "ERROR: %s\n", perr.c_str());
+        return 1;
+      }
+    }
+
+    IconGenResult res;
+    std::string err;
+    if (!generateAppIcons(gopts, res, err)) {
+      std::fprintf(stderr, "ERROR: %s\n", err.c_str());
+      return 1;
+    }
+    std::printf("Generated %zu icon asset file(s):\n", res.generated_files.size());
+    for (const auto& f : res.generated_files) {
+      std::printf("  [icon] %s\n", f.c_str());
+    }
+
+    if (has_toml) {
+      std::string serr;
+      if (!syncPlatformIdentitiesFromToml(ctx, toml_path, serr)) {
+        std::fprintf(stderr, "WARNING: Icon files generated, but platform sync failed: %s\n", serr.c_str());
+      } else {
+        std::printf("Synced platform manifests/resources with generated icons.\n");
+      }
+    }
+    return 0;
   }
 
 }  // namespace reflet::cli

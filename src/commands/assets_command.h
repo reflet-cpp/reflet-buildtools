@@ -32,9 +32,19 @@ namespace reflet::cli {
     bool allow_unstripped{false};
   };
 
+  struct AssetsIconsOptions {
+    std::string source{};
+    std::string monochrome{};
+    std::string background{"#1E293B"};
+    std::string platforms{};
+    std::string project_dir{"."};
+    std::string config_file{"reflet.toml"};
+  };
+
   [[nodiscard]] int runAssetsFetchCommand(const CliContext& ctx, const AssetsFetchOptions& opts);
   [[nodiscard]] int runAssetsStripCommand(const CliContext& ctx, const AssetsStripOptions& opts);
   [[nodiscard]] int runAssetsPackCommand(const std::string& in_dir, const std::string& kind, PackOptions pack_opts);
   [[nodiscard]] int runAssetsCleanCommand(const CliContext& ctx, const std::string& dir);
+  [[nodiscard]] int runAssetsIconsCommand(const CliContext& ctx, const AssetsIconsOptions& opts);
 
 }  // namespace reflet::cli

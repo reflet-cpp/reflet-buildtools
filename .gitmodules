@@ -19,3 +19,9 @@
 [submodule "third_party/inja"]
 	path = third_party/inja
 	url = https://github.com/pantor/inja.git
+[submodule "third_party/stb"]
+	path = third_party/stb
+	url = https://github.com/nothings/stb.git
+[submodule "third_party/platform_folders"]
+	path = third_party/platform_folders
+	url = https://github.com/sago007/PlatformFolders.git

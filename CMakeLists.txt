@@ -120,6 +120,7 @@ add_library(reflet_cli_base STATIC
   src/base/cli_context.cpp
   src/base/hex.cpp
   src/ota/patch_format.cpp
+  src/platform/http_server.cpp
   src/platform/paths.cpp
   src/platform/process.cpp
   src/platform/terminal.cpp
@@ -132,6 +133,7 @@ add_library(reflet_cli_base STATIC
   src/github/toolchain_versions.cpp
   src/github/upstream.cpp
   src/assets/fmts_baker.cpp
+  src/assets/icon_generator.cpp
   src/assets/icon_scanner.cpp
   src/assets/subsetter.cpp
   src/commands/assets_command.cpp
@@ -150,10 +152,23 @@ add_library(reflet_cli_base STATIC
   src/commands/setup_command.cpp
 )
 
+# Vendored cross-platform standard OS directories library (sago007/PlatformFolders, MIT).
+add_library(reflet_platform_folders STATIC
+  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/platform_folders/sago/platform_folders.cpp"
+)
+target_include_directories(reflet_platform_folders SYSTEM PUBLIC
+  "${CMAKE_CURRENT_SOURCE_DIR}/third_party/platform_folders"
+)
+if(WIN32)
+  target_link_libraries(reflet_platform_folders PUBLIC shell32 ole32)
+endif()
+
 target_link_libraries(reflet_cli_base
   PUBLIC
     fpak::fpak
     fmts::fmts
+  PRIVATE
+    reflet_platform_folders
 )
 
 if(TARGET Reflet::Kit::OtaWire)
@@ -165,7 +180,7 @@ if(NOT "${_reflet_ota_include_dir}" STREQUAL "")
 endif()
 
 if(WIN32)
-  target_link_libraries(reflet_cli_base PUBLIC bcrypt)
+  target_link_libraries(reflet_cli_base PUBLIC bcrypt ws2_32)
 endif()
 
 target_include_directories(reflet_cli_base
@@ -182,6 +197,8 @@ target_include_directories(reflet_cli_base SYSTEM
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/tomlplusplus/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cli11/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/inja/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/platform_folders"
 )
 
 if(MSVC)

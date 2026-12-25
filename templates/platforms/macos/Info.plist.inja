@@ -11,6 +11,28 @@
   <string>{{ version_code }}</string>
   <key>CFBundleShortVersionString</key>
   <string>{{ version }}</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>{{ macos_min_version }}</string>
+{% if has_icon %}
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
+{% endif %}
+{% if macos_category != "" %}
+  <key>LSApplicationCategoryType</key>
+  <string>{{ macos_category }}</string>
+{% endif %}
+{% if macos_copyright != "" %}
+  <key>NSHumanReadableCopyright</key>
+  <string>{{ macos_copyright }}</string>
+{% endif %}
+{% if macos_camera_usage != "" %}
+  <key>NSCameraUsageDescription</key>
+  <string>{{ macos_camera_usage }}</string>
+{% endif %}
+{% if macos_microphone_usage != "" %}
+  <key>NSMicrophoneUsageDescription</key>
+  <string>{{ macos_microphone_usage }}</string>
+{% endif %}
   <!-- <<< reflet:managed:identity <<< -->
   <key>CFBundlePackageType</key>
   <string>APPL</string>

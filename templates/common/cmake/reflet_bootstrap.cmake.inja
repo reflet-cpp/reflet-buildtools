@@ -103,4 +103,10 @@ endif()
 target_compile_definitions({{ cmake_target }} PRIVATE
   REFLET_APP_ID="{{ app_id }}"
   REFLET_APP_VERSION="{{ app_version }}"
+{% if android_activity_class != "" %}
+  REFLET_ANDROID_ACTIVITY_CLASS="{{ android_activity_class }}"
+{% endif %}
+{% if android_log_tag != "" %}
+  REFLET_ANDROID_LOG_TAG="{{ android_log_tag }}"
+{% endif %}
 )

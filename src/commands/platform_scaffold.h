@@ -30,6 +30,34 @@ namespace reflet::cli {
     int android_compile_sdk_override{0};
     int android_target_sdk_override{0};
     std::vector<std::string> android_abis{};
+    std::vector<std::string> android_permissions{};
+    std::string android_orientation{};
+    bool android_predictive_back{true};
+
+    std::string win_company{};
+    std::string win_copyright{};
+    std::string win_description{};
+    std::string win_dpi_awareness{"PerMonitorV2"};
+    std::string win_uac_level{"asInvoker"};
+
+    std::string macos_category{};
+    std::string macos_min_version{"12.0"};
+    std::string macos_copyright{};
+    std::string macos_camera_usage{};
+    std::string macos_microphone_usage{};
+
+    std::string linux_categories{"Graphics;Utility;"};
+    std::string linux_comment{};
+    bool linux_terminal{false};
+    std::string linux_wm_class{};
+    std::string linux_icon{};
+
+    std::string web_title{};
+    std::string web_theme_color{"#0f172a"};
+    std::string web_bg_color{"#0f172a"};
+    std::string web_canvas_id{"canvas"};
+    bool web_pwa{false};
+    bool web_pwa_explicit{false};
   };
 
   /// @brief Expands comma-separated platform names (`desktop`, `mobile`, `all` aliases supported).

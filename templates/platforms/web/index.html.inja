@@ -1,15 +1,25 @@
 <!doctype html>
 <html lang="en">
 <head>
+  <!-- >>> reflet:managed:head >>> -->
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>{{ project_name }}</title>
-  <style>html,body,canvas{margin:0;width:100%;height:100%;display:block;background:#0f172a;}</style>
+  <meta name="theme-color" content="{{ web_theme_color }}" />
+  <title>{{ web_title }}</title>
+{% if web_has_icon %}
+  <link rel="icon" href="favicon.ico" />
+  <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+{% endif %}
+{% if web_pwa %}
+  <link rel="manifest" href="manifest.webmanifest" />
+{% endif %}
+  <style>html,body,canvas{margin:0;width:100%;height:100%;display:block;background:{{ web_bg_color }};}</style>
+  <!-- <<< reflet:managed:head <<< -->
 </head>
 <body>
-  <canvas id="canvas"></canvas>
+  <canvas id="{{ web_canvas_id }}"></canvas>
   <script>
-    var Module = { canvas: document.getElementById('canvas') };
+    var Module = { canvas: document.getElementById('{{ web_canvas_id }}') };
   </script>
   {{ "{{{ SCRIPT }}}" }}
 </body>

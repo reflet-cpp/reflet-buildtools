@@ -260,6 +260,12 @@ namespace reflet::cli {
       const std::vector<std::string> abis =
           opts.android_abis.empty() ? std::vector<std::string>{"arm64-v8a"} : opts.android_abis;
 
+      std::error_code iec;
+      const fs::path res_dir = project_dir / "android" / "app" / "src" / "main" / "res";
+      const bool android_has_icon =
+          (fs::is_regular_file(res_dir / "mipmap-anydpi-v26" / "ic_launcher.xml", iec) && !iec) ||
+          (fs::is_regular_file(res_dir / "mipmap-hdpi" / "ic_launcher.png", iec) && !iec);
+
       json ctx = {
           {"project_name", opts.name},
           {"slug", slug},
@@ -271,6 +277,10 @@ namespace reflet::cli {
           {"version", opts.version.empty() ? "0.1.0" : opts.version},
           {"version_code", std::max(1, opts.version_code)},
           {"ota", opts.ota},
+          {"has_icon", android_has_icon},
+          {"enable_predictive_back", opts.android_predictive_back},
+          {"android_orientation", opts.android_orientation},
+          {"android_permissions", opts.android_permissions},
           {"compile_sdk", compile_sdk},
           {"target_sdk", target_sdk},
           {"min_sdk", min_sdk},
@@ -446,6 +456,20 @@ namespace reflet::cli {
     const std::string app_id = resolveEffectiveAppId(opts);
     const std::string version = opts.version.empty() ? "0.1.0" : opts.version;
     const int ver_code = std::max(1, opts.version_code);
+    std::error_code iec;
+    const bool win_has_icon = fs::is_regular_file(project_dir / "windows" / "app.ico", iec) && !iec;
+    iec.clear();
+    const bool macos_has_icon = fs::is_regular_file(project_dir / "macos" / "AppIcon.icns", iec) && !iec;
+    iec.clear();
+    const bool web_has_icon = fs::is_regular_file(project_dir / "web" / "favicon.ico", iec) && !iec;
+    iec.clear();
+    const bool web_has_manifest = fs::is_regular_file(project_dir / "web" / "manifest.webmanifest", iec) && !iec;
+    iec.clear();
+    const bool linux_has_icon =
+        fs::is_regular_file(project_dir / "linux" / "icons" / "hicolor" / "256x256" / "apps" / (slug + ".png"), iec) &&
+        !iec;
+    const std::string eff_linux_icon = !opts.linux_icon.empty() ? opts.linux_icon : (linux_has_icon ? slug : "");
+
     const json ctx = {
         {"project_name", opts.name},
         {"cmake_target", target},
@@ -455,6 +479,28 @@ namespace reflet::cli {
         {"version", version},
         {"version_code", ver_code},
         {"ver_comma", formatVersionComma(version, ver_code)},
+        {"has_icon", platform == "windows" ? win_has_icon : (platform == "macos" ? macos_has_icon : false)},
+        {"win_company", opts.win_company},
+        {"win_copyright", opts.win_copyright},
+        {"win_description", opts.win_description.empty() ? opts.name : opts.win_description},
+        {"win_dpi_awareness", opts.win_dpi_awareness.empty() ? "PerMonitorV2" : opts.win_dpi_awareness},
+        {"win_uac_level", opts.win_uac_level.empty() ? "asInvoker" : opts.win_uac_level},
+        {"macos_category", opts.macos_category},
+        {"macos_min_version", opts.macos_min_version.empty() ? "12.0" : opts.macos_min_version},
+        {"macos_copyright", opts.macos_copyright},
+        {"macos_camera_usage", opts.macos_camera_usage},
+        {"macos_microphone_usage", opts.macos_microphone_usage},
+        {"linux_categories", opts.linux_categories.empty() ? "Graphics;Utility;" : opts.linux_categories},
+        {"linux_comment", opts.linux_comment},
+        {"linux_terminal", opts.linux_terminal ? "true" : "false"},
+        {"linux_wm_class", opts.linux_wm_class},
+        {"linux_icon", eff_linux_icon},
+        {"web_title", opts.web_title.empty() ? opts.name : opts.web_title},
+        {"web_theme_color", opts.web_theme_color.empty() ? "#0f172a" : opts.web_theme_color},
+        {"web_bg_color", opts.web_bg_color.empty() ? "#0f172a" : opts.web_bg_color},
+        {"web_canvas_id", opts.web_canvas_id.empty() ? "canvas" : opts.web_canvas_id},
+        {"web_has_icon", web_has_icon},
+        {"web_pwa", opts.web_pwa_explicit ? opts.web_pwa : web_has_manifest},
     };
 
     if (platform == "android") {
@@ -466,7 +512,7 @@ namespace reflet::cli {
     }
     if (platform == "windows") {
       return renderAndWrite(project_dir, "platforms/windows/app.manifest.inja", "windows/app.manifest", ctx,
-                            ScaffoldPolicy::UserOwned, lock, write_opts, report, err_out) &&
+                            ScaffoldPolicy::ManagedRegions, lock, write_opts, report, err_out) &&
              renderAndWrite(project_dir, "platforms/windows/app.rc.inja", "windows/app.rc", ctx,
                             ScaffoldPolicy::ManagedRegions, lock, write_opts, report, err_out);
     }
@@ -476,7 +522,7 @@ namespace reflet::cli {
     }
     if (platform == "web") {
       return renderAndWrite(project_dir, "platforms/web/index.html.inja", "web/index.html", ctx,
-                            ScaffoldPolicy::UserOwned, lock, write_opts, report, err_out);
+                            ScaffoldPolicy::ManagedRegions, lock, write_opts, report, err_out);
     }
     err_out = "Unsupported platform: " + std::string(platform);
     return false;
@@ -507,6 +553,42 @@ namespace reflet::cli {
         }
       }
     }
+    if (const auto* parr = doc.at_path("android.permissions").as_array()) {
+      for (const auto& elem : *parr) {
+        if (auto s = elem.value<std::string>()) {
+          sopts.android_permissions.push_back(*s);
+        }
+      }
+    }
+    sopts.android_orientation = doc.at_path("android.orientation").value_or(std::string(""));
+    sopts.android_predictive_back = doc.at_path("android.enable_predictive_back").value_or(true);
+
+    sopts.win_company = doc.at_path("windows.company").value_or(std::string(""));
+    sopts.win_copyright = doc.at_path("windows.copyright").value_or(std::string(""));
+    sopts.win_description = doc.at_path("windows.description").value_or(std::string(""));
+    sopts.win_dpi_awareness = doc.at_path("windows.dpi_awareness").value_or(std::string("PerMonitorV2"));
+    sopts.win_uac_level = doc.at_path("windows.uac_level").value_or(std::string("asInvoker"));
+
+    sopts.macos_category = doc.at_path("macos.category").value_or(std::string(""));
+    sopts.macos_min_version = doc.at_path("macos.min_version").value_or(std::string("12.0"));
+    sopts.macos_copyright = doc.at_path("macos.copyright").value_or(std::string(""));
+    sopts.macos_camera_usage = doc.at_path("macos.camera_usage").value_or(std::string(""));
+    sopts.macos_microphone_usage = doc.at_path("macos.microphone_usage").value_or(std::string(""));
+
+    sopts.linux_categories = doc.at_path("linux.categories").value_or(std::string("Graphics;Utility;"));
+    sopts.linux_comment = doc.at_path("linux.comment").value_or(std::string(""));
+    sopts.linux_terminal = doc.at_path("linux.terminal").value_or(false);
+    sopts.linux_wm_class = doc.at_path("linux.startup_wm_class").value_or(std::string(""));
+    sopts.linux_icon = doc.at_path("linux.icon").value_or(std::string(""));
+
+    sopts.web_title = doc.at_path("web.title").value_or(std::string(""));
+    sopts.web_theme_color = doc.at_path("web.theme_color").value_or(std::string("#0f172a"));
+    sopts.web_bg_color = doc.at_path("web.background_color").value_or(std::string("#0f172a"));
+    sopts.web_canvas_id = doc.at_path("web.canvas_id").value_or(std::string("canvas"));
+    if (auto pwa = doc.at_path("web.pwa").value<bool>()) {
+      sopts.web_pwa = *pwa;
+      sopts.web_pwa_explicit = true;
+    }
 
     ScaffoldLock lock;
     lock.load(proj_dir);
@@ -535,7 +617,7 @@ namespace reflet::cli {
         return false;
       }
     }
-    for (const char* p : {"macos", "windows", "linux"}) {
+    for (const char* p : {"macos", "windows", "linux", "web"}) {
       ec.clear();
       if (fs::is_directory(proj_dir / p, ec) && !ec) {
         if (!scaffoldPlatform(proj_dir, p, sopts, lock, wopts, report, err_out)) {

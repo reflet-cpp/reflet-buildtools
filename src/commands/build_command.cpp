@@ -2,9 +2,11 @@
 
 #include "commands/assets_command.h"
 #include "commands/config_command.h"
+#include "commands/platform_scaffold.h"
 #include "commands/setup_command.h"
 #include "github/kit_manifest.h"
 #include "github/toolchain_versions.h"
+#include "platform/http_server.h"
 #include "platform/paths.h"
 #include "platform/process.h"
 
@@ -232,16 +234,111 @@ namespace reflet::cli {
     }
 
     std::string proj_name;
+    std::string org = "com.example";
+    std::string app_id;
     toml::table doc;
     std::string err;
     if (loadTomlFile(opts.config_file, doc, err)) {
       if (auto n = doc.at_path("project.name").value<std::string>()) {
         proj_name = *n;
       }
+      if (auto o = doc.at_path("project.org").value<std::string>()) {
+        org = *o;
+      }
+      if (auto a = doc.at_path("project.app_id").value<std::string>()) {
+        app_id = *a;
+      }
     }
     if (proj_name.empty()) {
       std::error_code ec;
       proj_name = pathToUtf8(fs::current_path(ec).filename());
+    }
+    if (app_id.empty()) {
+      app_id = org + "." + projectSlug(proj_name);
+    }
+
+    const std::string plat = toLowerAscii(opts.platform);
+    if (plat == "android") {
+      const bool is_debug = (toLowerAscii(opts.preset) == "debug");
+      const std::string variant = is_debug ? "debug" : "release";
+      const fs::path apk_dir = fs::path("android") / "app" / "build" / "outputs" / "apk" / variant;
+      fs::path apk_path = apk_dir / ("app-" + variant + ".apk");
+      std::error_code ec;
+      if (!fs::is_regular_file(apk_path, ec) || ec) {
+        ec.clear();
+        const fs::path unsigned_apk = apk_dir / ("app-" + variant + "-unsigned.apk");
+        if (fs::is_regular_file(unsigned_apk, ec) && !ec) {
+          apk_path = unsigned_apk;
+        } else {
+          std::fprintf(stderr, "ERROR: Built APK not found under %s.\n", pathToUtf8(apk_dir).c_str());
+          return 1;
+        }
+      }
+
+      std::optional<fs::path> adb = ctx.findTool("adb");
+      if (!adb) {
+        for (const char* env_name : {"ANDROID_HOME", "ANDROID_SDK_ROOT"}) {
+          const std::string sdk = std::string(trimView(getEnvVar(env_name)));
+          if (!sdk.empty()) {
+            const fs::path cand = fs::path(sdk) / "platform-tools" / ("adb" + std::string(exeSuffix()));
+            if (fs::is_regular_file(cand, ec) && !ec) {
+              adb = cand;
+              break;
+            }
+          }
+        }
+      }
+      if (!adb) {
+        std::fprintf(stderr, "ERROR: adb not found on PATH or under ANDROID_HOME/platform-tools.\n");
+        return 1;
+      }
+
+      ProcessOptions popts;
+      popts.inherit_stdio = true;
+      std::vector<std::string> base = {pathToUtf8(*adb)};
+      if (!opts.device.empty()) {
+        base.push_back("-s");
+        base.push_back(opts.device);
+      }
+
+      std::vector<std::string> install_cmd = base;
+      install_cmd.insert(install_cmd.end(), {"install", "-r", pathToUtf8(apk_path)});
+      std::printf("+ %s\n", formatCommand(install_cmd).c_str());
+      const ProcessResult ires = runProcess(install_cmd, popts);
+      if (!ires.launched || ires.exit_code != 0) {
+        return ires.launched ? ires.exit_code : 1;
+      }
+
+      std::vector<std::string> start_cmd = base;
+      start_cmd.insert(start_cmd.end(), {"shell", "am", "start", "-n", app_id + "/.MainActivity"});
+      std::printf("+ %s\n", formatCommand(start_cmd).c_str());
+      const ProcessResult sres = runProcess(start_cmd, popts);
+      return sres.launched ? sres.exit_code : 1;
+    }
+
+    if (plat == "web") {
+      const fs::path web_dir("build/web");
+      std::string entry_html = "index.html";
+      std::error_code ec;
+      if (fs::is_directory(web_dir, ec) && !ec) {
+        for (const auto& entry : fs::directory_iterator(web_dir, ec)) {
+          if (entry.is_regular_file(ec) && !ec && entry.path().extension() == ".html") {
+            entry_html = pathToUtf8(entry.path().filename());
+            break;
+          }
+        }
+      }
+      StaticHttpServer server;
+      std::string serr;
+      if (!server.start(web_dir, "127.0.0.1", opts.port, serr)) {
+        std::fprintf(stderr, "ERROR: %s\n", serr.c_str());
+        return 1;
+      }
+      std::printf("Serving %s at http://127.0.0.1:%d/%s (Ctrl+C to stop)\n", pathToUtf8(web_dir).c_str(), server.port(),
+                  entry_html.c_str());
+      std::fflush(stdout);
+      server.serveLoop();
+      return 0;
     }
 
     const fs::path build_dir = opts.preset.empty() ? fs::path("build") : (fs::path("build") / opts.preset);

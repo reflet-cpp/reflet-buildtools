@@ -1,4 +1,5 @@
 #include "assets/fmts_baker.h"
+#include "assets/icon_generator.h"
 #include "assets/icon_scanner.h"
 #include "base/cli_context.h"
 #include "base/hex.h"
@@ -10,15 +11,18 @@
 #include "commands/pack_command.h"
 #include "commands/patch_command.h"
 #include "commands/platform_command.h"
+#include "commands/platform_scaffold.h"
 #include "commands/release_command.h"
 #include "github/kit_manifest.h"
 #include "github/publish_client.h"
 #include "github/registry.h"
 #include "github/upstream.h"
 #include "ota/patch_format.h"
+#include "platform/http_server.h"
 #include "platform/paths.h"
 #include "platform/process.h"
 
+#include <stb_image_write.h>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -31,6 +35,13 @@
 #include <span>
 #include <string>
 #include <string_view>
+#if !defined(_WIN32)
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <thread>
+#endif
 #include <vector>
 
 namespace {
@@ -939,6 +950,225 @@ namespace {
     fs::remove_all(tmp, ec);
   }
 
+  void testIconGeneratorAllPlatforms() {
+    const fs::path tmp = makeTempDir("icons");
+    cli::CliContext ctx;
+
+    cli::CreateOptions opts;
+    opts.name = "IconApp";
+    opts.parent_dir = cli::pathToUtf8(tmp);
+    opts.tmpl = "app";
+    opts.platforms = "all";
+    opts.org = "io.acme";
+    EXPECT_TRUE(cli::runCreateCommand(ctx, opts) == 0);
+
+    const fs::path proj = tmp / "IconApp";
+    const fs::path master = tmp / "master.png";
+    constexpr int kSz = 128;
+    std::vector<uint8_t> rgba(static_cast<std::size_t>(kSz * kSz * 4), 0u);
+    for (int y = 0; y < kSz; ++y) {
+      for (int x = 0; x < kSz; ++x) {
+        const std::size_t i = static_cast<std::size_t>((y * kSz + x) * 4);
+        const bool inside = (x >= 16 && x < 112 && y >= 16 && y < 112);
+        rgba[i + 0] = 0x38;
+        rgba[i + 1] = 0xBD;
+        rgba[i + 2] = 0xF8;
+        rgba[i + 3] = inside ? 255 : 0;
+      }
+    }
+    EXPECT_TRUE(stbi_write_png(cli::pathToUtf8(master).c_str(), kSz, kSz, 4, rgba.data(), kSz * 4) != 0);
+
+    cli::IconGenOptions gopts;
+    gopts.project_dir = proj;
+    gopts.source_png = master;
+    gopts.background_hex = "#0F172A";
+    gopts.app_name = "IconApp";
+    gopts.slug = "iconapp";
+    gopts.theme_color = "#0F172A";
+    cli::IconGenResult gres;
+    std::string err;
+    EXPECT_TRUE(cli::generateAppIcons(gopts, gres, err));
+    EXPECT_TRUE(gres.generated_files.size() >= 20u);
+
+    // Check ICO magic: 00 00 01 00
+    const auto ico = cli::readAllBytes(proj / "windows" / "app.ico");
+    EXPECT_TRUE(ico.has_value() && ico->size() > 64u && (*ico)[0] == 0 && (*ico)[1] == 0 && (*ico)[2] == 1 &&
+                (*ico)[3] == 0);
+
+    // Check ICNS magic: 'i' 'c' 'n' 's'
+    const auto icns = cli::readAllBytes(proj / "macos" / "AppIcon.icns");
+    EXPECT_TRUE(icns.has_value() && icns->size() > 64u && (*icns)[0] == 'i' && (*icns)[1] == 'c' && (*icns)[2] == 'n' &&
+                (*icns)[3] == 's');
+
+    // Check Android adaptive + monochrome + Linux hicolor + Web PWA
+    EXPECT_TRUE(fs::is_regular_file(proj / "android" / "app" / "src" / "main" / "res" / "mipmap-anydpi-v26" /
+                                    "ic_launcher.xml"));
+    EXPECT_TRUE(fs::is_regular_file(proj / "android" / "app" / "src" / "main" / "res" / "drawable" /
+                                    "ic_launcher_monochrome.png"));
+    EXPECT_TRUE(fs::is_regular_file(proj / "linux" / "icons" / "hicolor" / "256x256" / "apps" / "iconapp.png"));
+    EXPECT_TRUE(fs::is_regular_file(proj / "web" / "favicon.ico"));
+    EXPECT_TRUE(fs::is_regular_file(proj / "web" / "apple-touch-icon.png"));
+    EXPECT_TRUE(fs::is_regular_file(proj / "web" / "icon-512.png"));
+    EXPECT_TRUE(fs::is_regular_file(proj / "web" / "manifest.webmanifest"));
+
+    // Syncing platforms picks up generated icons automatically.
+    EXPECT_TRUE(cli::syncPlatformIdentitiesFromToml(ctx, proj / "reflet.toml", err));
+    const auto rc = cli::readAllText(proj / "windows" / "app.rc");
+    EXPECT_TRUE(rc.has_value() && rc->find("1 ICON \"app.ico\"") != std::string::npos);
+    const auto man = cli::readAllText(proj / "android" / "app" / "src" / "main" / "AndroidManifest.xml");
+    EXPECT_TRUE(man.has_value() && man->find("android:icon=\"@mipmap/ic_launcher\"") != std::string::npos);
+    const auto plist = cli::readAllText(proj / "macos" / "Info.plist");
+    EXPECT_TRUE(plist.has_value() && plist->find("<string>AppIcon</string>") != std::string::npos);
+    const auto html = cli::readAllText(proj / "web" / "index.html");
+    EXPECT_TRUE(html.has_value() && html->find("manifest.webmanifest") != std::string::npos);
+
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+  }
+
+  void testStaticHttpServer() {
+#if !defined(_WIN32)
+    const fs::path tmp = makeTempDir("http");
+    EXPECT_TRUE(cli::writeAllText(tmp / "index.html", "<h1>hello reflet</h1>"));
+    EXPECT_TRUE(cli::writeAllText(tmp / "app.wasm", "wasm-bytes"));
+
+    cli::StaticHttpServer srv;
+    std::string err;
+    EXPECT_TRUE(srv.start(tmp, "127.0.0.1", 0, err));
+    EXPECT_TRUE(srv.port() > 0);
+    std::thread th([&]() { srv.serveLoop(); });
+
+    auto httpGet = [&](const char* path) -> std::string {
+      int fd = socket(AF_INET, SOCK_STREAM, 0);
+      if (fd < 0) {
+        return {};
+      }
+      sockaddr_in addr{};
+      addr.sin_family = AF_INET;
+      addr.sin_port = htons(static_cast<uint16_t>(srv.port()));
+      inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+      if (connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+        close(fd);
+        return {};
+      }
+      const std::string req = std::string("GET ") + path + " HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+      (void)send(fd, req.data(), req.size(), 0);
+      std::string resp;
+      char buf[1024];
+      ssize_t n = 0;
+      while ((n = recv(fd, buf, sizeof(buf), 0)) > 0) {
+        resp.append(buf, static_cast<std::size_t>(n));
+      }
+      close(fd);
+      return resp;
+    };
+
+    const std::string r_html = httpGet("/");
+    EXPECT_TRUE(r_html.find("200 OK") != std::string::npos);
+    EXPECT_TRUE(r_html.find("text/html") != std::string::npos);
+    EXPECT_TRUE(r_html.find("hello reflet") != std::string::npos);
+
+    const std::string r_wasm = httpGet("/app.wasm");
+    EXPECT_TRUE(r_wasm.find("200 OK") != std::string::npos);
+    EXPECT_TRUE(r_wasm.find("application/wasm") != std::string::npos);
+
+    const std::string r_trav = httpGet("/../secret");
+    EXPECT_TRUE(r_trav.find("403 Forbidden") != std::string::npos);
+
+    srv.stop();
+    th.join();
+
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+#endif
+  }
+
+  void testPlatformConfigSyncAllPlatforms() {
+    const fs::path tmp = makeTempDir("plat_cfg");
+    cli::CliContext ctx;
+
+    cli::CreateOptions opts;
+    opts.name = "CfgApp";
+    opts.parent_dir = cli::pathToUtf8(tmp);
+    opts.tmpl = "app";
+    opts.platforms = "all";
+    opts.org = "io.acme";
+    EXPECT_TRUE(cli::runCreateCommand(ctx, opts) == 0);
+
+    const fs::path proj = tmp / "CfgApp";
+    const fs::path toml_path = proj / "reflet.toml";
+    const auto base_toml = cli::readAllText(toml_path);
+    EXPECT_TRUE(base_toml.has_value());
+    std::string ext_toml = *base_toml;
+    const std::string anchor = "abis = [\"arm64-v8a\"]";
+    const std::size_t pos = ext_toml.find(anchor);
+    EXPECT_TRUE(pos != std::string::npos);
+    if (pos != std::string::npos) {
+      ext_toml.insert(pos + anchor.size(),
+                      "\npermissions = [\"android.permission.CAMERA\"]\n"
+                      "orientation = \"portrait\"\n"
+                      "enable_predictive_back = true");
+    }
+    ext_toml +=
+        "\n[windows]\n"
+        "company = \"Acme Corp\"\n"
+        "copyright = \"Copyright 2026 Acme\"\n"
+        "description = \"Acme Studio\"\n"
+        "dpi_awareness = \"PerMonitorV2\"\n"
+        "uac_level = \"requireAdministrator\"\n"
+        "\n[macos]\n"
+        "category = \"public.app-category.graphics-design\"\n"
+        "min_version = \"13.0\"\n"
+        "copyright = \"Copyright 2026 Acme\"\n"
+        "camera_usage = \"Capture preview\"\n"
+        "\n[linux]\n"
+        "categories = \"Graphics;Design;\"\n"
+        "comment = \"Vector Editor\"\n"
+        "terminal = false\n"
+        "startup_wm_class = \"cfgapp\"\n"
+        "\n[web]\n"
+        "title = \"CfgApp Web\"\n"
+        "theme_color = \"#112233\"\n"
+        "background_color = \"#001122\"\n"
+        "canvas_id = \"app-canvas\"\n"
+        "pwa = true\n";
+    EXPECT_TRUE(cli::writeAllText(toml_path, ext_toml));
+
+    // Add user comment outside managed region to verify non-destructive sync.
+    const fs::path web_html_path = proj / "web" / "index.html";
+    const auto orig_html = cli::readAllText(web_html_path);
+    EXPECT_TRUE(orig_html.has_value());
+    EXPECT_TRUE(cli::writeAllText(web_html_path, *orig_html + "<!-- USER_WEB_COMMENT -->\n"));
+
+    std::string err;
+    EXPECT_TRUE(cli::syncPlatformIdentitiesFromToml(ctx, toml_path, err));
+
+    const auto man = cli::readAllText(proj / "android" / "app" / "src" / "main" / "AndroidManifest.xml");
+    EXPECT_TRUE(man.has_value() && man->find("android.permission.CAMERA") != std::string::npos);
+
+    const auto rc = cli::readAllText(proj / "windows" / "app.rc");
+    EXPECT_TRUE(rc.has_value() && rc->find("Acme Corp") != std::string::npos &&
+                rc->find("Acme Studio") != std::string::npos);
+    const auto wman = cli::readAllText(proj / "windows" / "app.manifest");
+    EXPECT_TRUE(wman.has_value() && wman->find("requireAdministrator") != std::string::npos);
+
+    const auto plist = cli::readAllText(proj / "macos" / "Info.plist");
+    EXPECT_TRUE(plist.has_value() && plist->find("public.app-category.graphics-design") != std::string::npos &&
+                plist->find("NSCameraUsageDescription") != std::string::npos &&
+                plist->find("13.0") != std::string::npos);
+
+    const auto desk = cli::readAllText(proj / "linux" / "cfgapp.desktop");
+    EXPECT_TRUE(desk.has_value() && desk->find("Comment=Vector Editor") != std::string::npos &&
+                desk->find("StartupWMClass=cfgapp") != std::string::npos);
+
+    const auto html = cli::readAllText(web_html_path);
+    EXPECT_TRUE(html.has_value() && html->find("CfgApp Web") != std::string::npos &&
+                html->find("#112233") != std::string::npos && html->find("USER_WEB_COMMENT") != std::string::npos);
+
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+  }
+
 }  // namespace
 
 int main() {
@@ -954,6 +1184,9 @@ int main() {
   testMultiplatformScaffolding();
   testFileTemplatesAndNonDestructiveUpdates();
   testIdentityRenameAndMigration();
+  testIconGeneratorAllPlatforms();
+  testStaticHttpServer();
+  testPlatformConfigSyncAllPlatforms();
   testCliBinarySmoke();
 
   if (g_failures > 0) {

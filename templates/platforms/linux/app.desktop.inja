@@ -2,7 +2,16 @@
 Type=Application
 # >>> reflet:managed:identity >>>
 Name={{ project_name }}
+{% if linux_comment != "" %}
+Comment={{ linux_comment }}
+{% endif %}
 Exec={{ cmake_target }}
+{% if linux_icon != "" %}
+Icon={{ linux_icon }}
+{% endif %}
+Terminal={{ linux_terminal }}
+Categories={{ linux_categories }}
+{% if linux_wm_class != "" %}
+StartupWMClass={{ linux_wm_class }}
+{% endif %}
 # <<< reflet:managed:identity <<<
-Terminal=false
-Categories=Graphics;Utility;

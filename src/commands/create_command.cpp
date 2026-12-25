@@ -124,6 +124,9 @@ namespace reflet::cli {
     const std::string app_id = doc.at_path("project.app_id").value_or(org + "." + projectSlug(project_name));
     const std::string app_version = doc.at_path("project.version").value_or(std::string("0.1.0"));
     const std::string kit_source = doc.at_path("kits.source").value_or(std::string("local"));
+    const std::string android_activity_class =
+        doc.at_path("android.activity_class").value_or(std::string("dev/reflet/runtime/RefletActivity"));
+    const std::string android_log_tag = doc.at_path("android.log_tag").value_or(app_id);
 
     std::vector<std::string> kits;
     if (const auto* arr = doc.at_path("kits.enabled").as_array()) {
@@ -155,6 +158,8 @@ namespace reflet::cli {
         {"slug", projectSlug(project_name)},
         {"app_id", app_id},
         {"app_version", app_version},
+        {"android_activity_class", android_activity_class},
+        {"android_log_tag", android_log_tag},
         {"kit_source", kit_source},
         {"reflet_path", replaceAll(reflet_path, "\\", "/")},
         {"engine_repo", tc_catalog.engine_repo},
@@ -294,6 +299,8 @@ namespace reflet::cli {
         {"reflet_path", replaceAll(reflet_path, "\\", "/")},
         {"engine_repo", tc_catalog.engine_repo},
         {"external_kits", buildExternalKitsJson(kits, reg_ptr)},
+        {"android_activity_class", "dev/reflet/runtime/RefletActivity"},
+        {"android_log_tag", app_id},
         {"bg_color", (opts.tmpl == "cupertino") ? "#f2f2f7" : "#0f172a"},
     };
 

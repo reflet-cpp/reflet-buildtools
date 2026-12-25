@@ -89,6 +89,7 @@ int main(int argc, char** argv) {
 
   reflet::cli::AssetsFetchOptions assets_fetch_opts;
   reflet::cli::AssetsStripOptions assets_strip_opts;
+  reflet::cli::AssetsIconsOptions assets_icons_opts;
 
   struct AssetsPackArgs {
     std::string in_dir;
@@ -257,6 +258,18 @@ int main(int argc, char** argv) {
     auto* clean = assets->add_subcommand("clean", "Prune stale lockfile-tracked assets");
     clean->add_option("--dir", assets_clean_dir, "Assets directory containing .reflet_assets.lock.json")->required();
     clean->callback([&]() { exit_code = reflet::cli::runAssetsCleanCommand(ctx, assets_clean_dir); });
+
+    auto* icons = assets->add_subcommand("icons", "Generate cross-platform app icons from a master PNG");
+    icons->add_option("--source", assets_icons_opts.source, "Master square PNG icon path (e.g. 1024x1024)");
+    icons->add_option("--monochrome", assets_icons_opts.monochrome,
+                      "Optional monochrome foreground PNG for Android 13+");
+    icons->add_option("--background", assets_icons_opts.background,
+                      "Adaptive/PWA background hex color (default: #1E293B)");
+    icons->add_option("--platforms", assets_icons_opts.platforms,
+                      "Target platforms CSV (default: all existing platform folders)");
+    icons->add_option("--project", assets_icons_opts.project_dir, "Project directory (default: .)");
+    icons->add_option("--config", assets_icons_opts.config_file, "Path to reflet.toml");
+    icons->callback([&]() { exit_code = reflet::cli::runAssetsIconsCommand(ctx, assets_icons_opts); });
   }
 
   // reflet kit & reflet upstream alias (state held in shared_ptr so both subcommand trees are independent).
@@ -608,8 +621,12 @@ int main(int argc, char** argv) {
 
   // reflet run
   {
-    auto* cmd = app.add_subcommand("run", "Build (if needed) and launch the project executable");
+    auto* cmd = app.add_subcommand("run", "Build (if needed) and launch the project executable, APK, or web server");
     cmd->add_option("--preset", run_opts.preset, "CMake configure/build preset");
+    cmd->add_option("--platform", run_opts.platform, "Target platform: host | linux | windows | macos | android | web")
+        ->check(CLI::IsMember({"host", "linux", "windows", "macos", "android", "web"}));
+    cmd->add_option("--device", run_opts.device, "Android adb device serial");
+    cmd->add_option("--port", run_opts.port, "Local HTTP port for --platform web (default: 8080)");
     cmd->add_option("--config", run_opts.config_file, "Path to reflet.toml");
     cmd->add_flag("--strip", run_opts.strip, "Run `reflet assets strip` before building");
     cmd->add_flag("--pack", run_opts.pack, "Run `reflet assets pack` before building");

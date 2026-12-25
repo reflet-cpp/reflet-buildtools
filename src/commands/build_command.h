@@ -14,6 +14,8 @@ namespace reflet::cli {
     std::string preset{};
     std::string platform{"host"};
     std::string config_file{"reflet.toml"};
+    std::string device{};
+    int port{8080};
     bool strip{false};
     bool pack{false};
   };

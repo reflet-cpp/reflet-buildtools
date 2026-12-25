@@ -1,10 +1,17 @@
 package dev.reflet.runtime
 
+import android.Manifest
 import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.Choreographer
@@ -15,16 +22,77 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.inputmethod.BaseInputConnection
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
+import android.window.OnBackInvokedCallback
+import android.window.OnBackInvokedDispatcher
+
+private class RefletSurfaceView(
+  context: Context,
+  private val onImeEvent: (type: Int, text: String, selStart: Int, selEnd: Int) -> Boolean
+) : SurfaceView(context) {
+  init {
+    isFocusable = true
+    isFocusableInTouchMode = true
+  }
+
+  override fun onCheckIsTextEditor(): Boolean = true
+
+  override fun onCreateInputConnection(outAttrs: EditorInfo): InputConnection {
+    outAttrs.inputType = EditorInfo.TYPE_CLASS_TEXT
+    outAttrs.imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI or EditorInfo.IME_ACTION_DONE
+    return object : BaseInputConnection(this, true) {
+      override fun setComposingText(text: CharSequence?, newCursorPosition: Int): Boolean {
+        val s = text?.toString() ?: ""
+        onImeEvent(1, s, s.length, s.length)
+        return super.setComposingText(text, newCursorPosition)
+      }
+
+      override fun commitText(text: CharSequence?, newCursorPosition: Int): Boolean {
+        val s = text?.toString() ?: ""
+        onImeEvent(2, s, s.length, s.length)
+        return super.commitText(text, newCursorPosition)
+      }
+
+      override fun finishComposingText(): Boolean {
+        onImeEvent(3, "", 0, 0)
+        return super.finishComposingText()
+      }
+
+      override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
+        if (beforeLength > 0) {
+          sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
+          sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+        }
+        return super.deleteSurroundingText(beforeLength, afterLength)
+      }
+    }
+  }
+}
 
 open class RefletActivity : Activity(), SurfaceHolder.Callback, Choreographer.FrameCallback {
   open val nativeLibraryName: String = "reflet_app"
 
   private var nativeHandle: Long = 0L
+  private var surfaceView: RefletSurfaceView? = null
   private var surfaceReady: Boolean = false
   private var resumed: Boolean = false
   private var density: Float = 1.0f
+  private var backCallback: Any? = null
 
-  private external fun nativeCreate(density: Float): Long
+  private external fun nativeCreate(
+    density: Float,
+    apiLevel: Int,
+    filesDir: String,
+    cacheDir: String,
+    darkMode: Boolean,
+    accentArgb: Int,
+    dynamicColorSupported: Boolean,
+    savedState: String
+  ): Long
   private external fun nativeDestroy(handle: Long)
   private external fun nativeSurfaceCreated(handle: Long, surface: Surface, width: Int, height: Int, density: Float)
   private external fun nativeSurfaceChanged(handle: Long, width: Int, height: Int, density: Float)
@@ -33,6 +101,7 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fr
   private external fun nativePause(handle: Long)
   private external fun nativeResume(handle: Long)
   private external fun nativeInsetsChanged(handle: Long, topDp: Float, rightDp: Float, bottomDp: Float, leftDp: Float)
+  private external fun nativeImeInsetsChanged(handle: Long, topDp: Float, rightDp: Float, bottomDp: Float, leftDp: Float)
   private external fun nativeTouch(
     handle: Long,
     action: Int,
@@ -40,26 +109,72 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fr
     xs: FloatArray,
     ys: FloatArray,
     pressures: FloatArray,
-    count: Int
+    count: Int,
+    eventTimeMs: Long
   ): Boolean
   private external fun nativeKey(handle: Long, action: Int, keyCode: Int, unicodeChar: Int, metaState: Int): Boolean
+  private external fun nativeImeEvent(
+    handle: Long,
+    eventType: Int,
+    text: String,
+    cursorStart: Int,
+    cursorEnd: Int
+  ): Boolean
+  private external fun nativeThemeChanged(handle: Long, darkMode: Boolean, accentArgb: Int, dynamicSupported: Boolean)
+  private external fun nativeTrimMemory(handle: Long, level: Int)
+  private external fun nativeBackPressed(handle: Long): Boolean
+  private external fun nativeSaveState(handle: Long): String
+
+  private fun isNightMode(config: Configuration = resources.configuration): Boolean {
+    return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      (config.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+    } else {
+      false
+    }
+  }
+
+  private fun resolveAccentArgb(): Int {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      return try {
+        resources.getColor(android.R.color.system_accent1_500, theme)
+      } catch (_: Exception) {
+        Color.parseColor("#0286FF")
+      }
+    }
+    return Color.parseColor("#0286FF")
+  }
+
+  private fun isDynamicColorSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     System.loadLibrary(nativeLibraryName)
     density = resources.displayMetrics.density.takeIf { it > 0f } ?: 1.0f
-    nativeHandle = nativeCreate(density)
+    val savedState = savedInstanceState?.getString(STATE_BUNDLE_KEY) ?: ""
+    nativeHandle = nativeCreate(
+      density,
+      Build.VERSION.SDK_INT,
+      filesDir.absolutePath,
+      cacheDir.absolutePath,
+      isNightMode(),
+      resolveAccentArgb(),
+      isDynamicColorSupported(),
+      savedState
+    )
 
-    val surfaceView = SurfaceView(this)
-    surfaceView.isFocusable = true
-    surfaceView.isFocusableInTouchMode = true
-    surfaceView.holder.addCallback(this)
-    surfaceView.setOnApplyWindowInsetsListener { _: View, insets: WindowInsets ->
+    val view = RefletSurfaceView(this) { type, text, start, end ->
+      if (nativeHandle != 0L) nativeImeEvent(nativeHandle, type, text, start, end) else false
+    }
+    surfaceView = view
+    view.holder.addCallback(this)
+    view.setOnApplyWindowInsetsListener { _: View, insets: WindowInsets ->
       if (nativeHandle != 0L) {
         val inv = 1.0f / density
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
           val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
           nativeInsetsChanged(nativeHandle, bars.top * inv, bars.right * inv, bars.bottom * inv, bars.left * inv)
+          val ime = insets.getInsets(WindowInsets.Type.ime())
+          nativeImeInsetsChanged(nativeHandle, ime.top * inv, ime.right * inv, ime.bottom * inv, ime.left * inv)
         } else {
           @Suppress("DEPRECATION")
           nativeInsetsChanged(
@@ -73,7 +188,62 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fr
       }
       insets
     }
-    setContentView(surfaceView)
+    setContentView(view)
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val cb = OnBackInvokedCallback {
+        if (nativeHandle == 0L || !nativeBackPressed(nativeHandle)) {
+          finish()
+        }
+      }
+      backCallback = cb
+      onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+    }
+  }
+
+  override fun onConfigurationChanged(newConfig: Configuration) {
+    super.onConfigurationChanged(newConfig)
+    density = resources.displayMetrics.density.takeIf { it > 0f } ?: density
+    if (nativeHandle != 0L) {
+      nativeThemeChanged(nativeHandle, isNightMode(newConfig), resolveAccentArgb(), isDynamicColorSupported())
+    }
+  }
+
+  override fun onTrimMemory(level: Int) {
+    super.onTrimMemory(level)
+    if (nativeHandle != 0L) {
+      nativeTrimMemory(nativeHandle, level)
+    }
+  }
+
+  @Suppress("DEPRECATION")
+  override fun onLowMemory() {
+    super.onLowMemory()
+    if (nativeHandle != 0L) {
+      nativeTrimMemory(nativeHandle, 15) // TRIM_MEMORY_RUNNING_CRITICAL
+    }
+  }
+
+  override fun onSaveInstanceState(outState: Bundle) {
+    if (nativeHandle != 0L) {
+      val encoded = nativeSaveState(nativeHandle)
+      if (encoded.isNotEmpty()) {
+        outState.putString(STATE_BUNDLE_KEY, encoded)
+      }
+    }
+    super.onSaveInstanceState(outState)
+  }
+
+  @Suppress("DEPRECATION")
+  override fun onBackPressed() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      super.onBackPressed()
+      return
+    }
+    if (nativeHandle != 0L && nativeBackPressed(nativeHandle)) {
+      return
+    }
+    super.onBackPressed()
   }
 
   override fun onResume() {
@@ -97,11 +267,19 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fr
   }
 
   override fun onDestroy() {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      val cb = backCallback as? OnBackInvokedCallback
+      if (cb != null) {
+        onBackInvokedDispatcher.unregisterOnBackInvokedCallback(cb)
+        backCallback = null
+      }
+    }
     Choreographer.getInstance().removeFrameCallback(this)
     if (nativeHandle != 0L) {
       nativeDestroy(nativeHandle)
       nativeHandle = 0L
     }
+    surfaceView = null
     super.onDestroy()
   }
 
@@ -157,7 +335,7 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fr
       ys[i] = event.getY(i)
       pressures[i] = event.getPressure(i)
     }
-    val handled = nativeTouch(nativeHandle, event.action, ids, xs, ys, pressures, count)
+    val handled = nativeTouch(nativeHandle, event.action, ids, xs, ys, pressures, count, event.eventTime)
     return handled || super.onTouchEvent(event)
   }
 
@@ -169,6 +347,107 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fr
       }
     }
     return super.dispatchKeyEvent(event)
+  }
+
+  fun setImeEnabled(enabled: Boolean) {
+    runOnUiThread {
+      val view = surfaceView ?: return@runOnUiThread
+      val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return@runOnUiThread
+      if (enabled) {
+        view.requestFocus()
+        imm.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT)
+      } else {
+        imm.hideSoftInputFromWindow(view.windowToken, 0)
+      }
+    }
+  }
+
+  fun setSystemBarsStyle(lightStatusBar: Boolean, lightNavBar: Boolean) {
+    runOnUiThread {
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val controller = window.insetsController ?: return@runOnUiThread
+        var mask = 0
+        var flags = 0
+        mask = mask or WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+        if (lightStatusBar) {
+          flags = flags or WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+        }
+        mask = mask or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        if (lightNavBar) {
+          flags = flags or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        }
+        controller.setSystemBarsAppearance(flags, mask)
+      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        @Suppress("DEPRECATION")
+        var vis = window.decorView.systemUiVisibility
+        @Suppress("DEPRECATION")
+        vis = if (lightStatusBar) {
+          vis or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+        } else {
+          vis and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          @Suppress("DEPRECATION")
+          vis = if (lightNavBar) {
+            vis or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+          } else {
+            vis and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+          }
+        }
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = vis
+      }
+    }
+  }
+
+  fun requestNotificationPermission(): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+        return true
+      }
+      requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQ_POST_NOTIFICATIONS)
+      return false
+    }
+    return true
+  }
+
+  fun showNotification(id: Int, title: String, body: String, channelId: String, urgency: Int): Boolean {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+      checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+    ) {
+      return false
+    }
+    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+    val chan = if (channelId.isEmpty()) "default" else channelId
+    val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+      val importance = when (urgency) {
+        0 -> NotificationManager.IMPORTANCE_LOW
+        2 -> NotificationManager.IMPORTANCE_HIGH
+        else -> NotificationManager.IMPORTANCE_DEFAULT
+      }
+      if (nm.getNotificationChannel(chan) == null) {
+        nm.createNotificationChannel(NotificationChannel(chan, chan, importance))
+      }
+      Notification.Builder(this, chan)
+    } else {
+      @Suppress("DEPRECATION")
+      Notification.Builder(this)
+    }
+    val iconId = applicationInfo.icon.takeIf { it != 0 } ?: android.R.drawable.ic_dialog_info
+    val notif = builder
+      .setSmallIcon(iconId)
+      .setContentTitle(title)
+      .setContentText(body)
+      .setAutoCancel(true)
+      .build()
+    nm.notify(id, notif)
+    return true
+  }
+
+  fun cancelNotification(id: Int): Boolean {
+    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return false
+    nm.cancel(id)
+    return true
   }
 
   fun getClipboardText(): String {
@@ -190,5 +469,10 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fr
     intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
     startActivity(intent)
     Runtime.getRuntime().exit(0)
+  }
+
+  companion object {
+    private const val STATE_BUNDLE_KEY = "reflet_app_state"
+    private const val REQ_POST_NOTIFICATIONS = 0x5246
   }
 }

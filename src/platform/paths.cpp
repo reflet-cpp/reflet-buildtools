@@ -1,5 +1,7 @@
 #include "platform/paths.h"
 
+#include <sago/platform_folders.h>
+
 #include <algorithm>
 #include <array>
 #include <cctype>
@@ -17,8 +19,11 @@
 #include <windows.h>
 #else
 #include <unistd.h>
+#include <vector>
 #if defined(__APPLE__)
 #include <mach-o/dyld.h>
+#else
+#include <pwd.h>
 #endif
 #endif
 
@@ -166,48 +171,66 @@ namespace reflet::cli {
     return {};
 #else
     const std::string home = getEnvVar("HOME");
-    return home.empty() ? fs::path{} : fs::path(home);
+    if (!home.empty()) {
+      return fs::path(home);
+    }
+#if !defined(__APPLE__)
+    long buf_size = sysconf(_SC_GETPW_R_SIZE_MAX);
+    if (buf_size <= 0) {
+      buf_size = 16384;
+    }
+    std::vector<char> buf(static_cast<std::size_t>(buf_size));
+    struct passwd pwd{};
+    struct passwd* result = nullptr;
+    if (getpwuid_r(getuid(), &pwd, buf.data(), buf.size(), &result) == 0 && result && result->pw_dir &&
+        result->pw_dir[0] != '\0') {
+      return fs::path(result->pw_dir);
+    }
+#endif
+    return {};
 #endif
   }
 
   std::filesystem::path cacheDir() noexcept {
+    try {
+      const std::string dir = sago::getCacheDir();
+      if (!dir.empty()) {
 #if defined(_WIN32)
-    const std::string local = getEnvVar("LOCALAPPDATA");
-    if (!local.empty()) {
-      return fs::path(utf8ToWide(local));
+        return fs::path(utf8ToWide(dir));
+#else
+        return fs::path(dir);
+#endif
+      }
+    } catch (...) {
     }
     const fs::path h = homeDir();
+#if defined(_WIN32)
     return h.empty() ? fs::path{} : (h / "AppData" / "Local");
 #elif defined(__APPLE__)
-    const fs::path h = homeDir();
     return h.empty() ? fs::path{} : (h / "Library" / "Caches");
 #else
-    const std::string xdg = getEnvVar("XDG_CACHE_HOME");
-    if (!xdg.empty()) {
-      return fs::path(xdg);
-    }
-    const fs::path h = homeDir();
     return h.empty() ? fs::path{} : (h / ".cache");
 #endif
   }
 
   std::filesystem::path configDir() noexcept {
+    try {
+      const std::string dir = sago::getConfigHome();
+      if (!dir.empty()) {
 #if defined(_WIN32)
-    const std::string appdata = getEnvVar("APPDATA");
-    if (!appdata.empty()) {
-      return fs::path(utf8ToWide(appdata));
+        return fs::path(utf8ToWide(dir));
+#else
+        return fs::path(dir);
+#endif
+      }
+    } catch (...) {
     }
     const fs::path h = homeDir();
+#if defined(_WIN32)
     return h.empty() ? fs::path{} : (h / "AppData" / "Roaming");
 #elif defined(__APPLE__)
-    const fs::path h = homeDir();
     return h.empty() ? fs::path{} : (h / "Library" / "Application Support");
 #else
-    const std::string xdg = getEnvVar("XDG_CONFIG_HOME");
-    if (!xdg.empty()) {
-      return fs::path(xdg);
-    }
-    const fs::path h = homeDir();
     return h.empty() ? fs::path{} : (h / ".config");
 #endif
   }
