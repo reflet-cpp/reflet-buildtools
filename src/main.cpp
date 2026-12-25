@@ -11,6 +11,7 @@
 #include "commands/patch_command.h"
 #include "commands/release_command.h"
 #include "commands/setup_command.h"
+#include "github/publish_client.h"
 #include "platform/paths.h"
 
 #include <CLI/CLI.hpp>
@@ -24,6 +25,8 @@ namespace {
     cmd->add_option("--out", opts.out_path, "Output .fpak bundle path")->required();
     cmd->add_option("--key", opts.hmac_key, "Sign bundle with HMAC-SHA256");
     cmd->add_option("--ed25519-key", opts.ed25519_key, "Sign bundle with Ed25519 seed (file or 64-char hex)");
+    cmd->add_option("--compression", opts.compression, "Entry compression: none | zstd | lzma | auto")
+        ->check(CLI::IsMember({"none", "zstd", "lzma", "auto"}));
     cmd->add_flag("--no-sign", opts.no_sign, "Skip SHA-256 / HMAC manifest signing");
     cmd->add_flag("--preserve-dirs", opts.preserve_dirs, "Preserve relative paths inside directory inputs");
     cmd->add_flag("--verbose", opts.verbose, "Print each packed entry");
@@ -93,7 +96,11 @@ int main(int argc, char** argv) {
   std::string assets_clean_dir;
 
   reflet::cli::ReleaseCreateOptions release_opts;
+  reflet::cli::ReleasePublishOptions release_pub_opts;
   reflet::cli::PatchCreateOptions patch_create_opts;
+  reflet::cli::PatchPublishOptions patch_pub_opts;
+  reflet::cli::PatchRolloutOptions patch_rollout_opts;
+  reflet::cli::PatchRollbackOptions patch_rollback_opts;
 
   struct PatchInspectArgs {
     std::string file;
@@ -105,6 +112,7 @@ int main(int argc, char** argv) {
 
   reflet::cli::PatchVerifyOptions patch_verify_opts;
   reflet::cli::BuildOptions build_opts;
+  reflet::cli::BuildOptions run_opts;
 
   // reflet doctor
   {
@@ -234,6 +242,14 @@ int main(int argc, char** argv) {
   struct KitAddArgs {
     std::string name;
     std::string source{"local"};
+    std::string ref{};
+    std::string id{};
+    std::string target{};
+    std::string file{"reflet.toml"};
+  };
+  struct KitRemoveArgs {
+    std::string id;
+    bool delete_files{false};
     std::string file{"reflet.toml"};
   };
   struct KitNameArg {
@@ -252,6 +268,7 @@ int main(int argc, char** argv) {
     bool json_out{false};
   };
   std::vector<std::shared_ptr<KitAddArgs>> kit_add_pool;
+  std::vector<std::shared_ptr<KitRemoveArgs>> kit_remove_pool;
   std::vector<std::shared_ptr<KitNameArg>> kit_name_pool;
   std::vector<std::shared_ptr<KitUpdateArgs>> kit_update_pool;
   std::vector<std::shared_ptr<KitGenerateArgs>> kit_gen_pool;
@@ -260,7 +277,7 @@ int main(int argc, char** argv) {
   auto registerKitSubcommands = [&](CLI::App* parent) {
     parent->require_subcommand(1);
 
-    auto* list = parent->add_subcommand("list", "List available Reflet kits from registry");
+    auto* list = parent->add_subcommand("list", "List available Reflet kits from registry and custom entries");
     list->callback([&]() { exit_code = reflet::cli::runKitListCommand(ctx); });
 
     auto upd_args = std::make_shared<KitUpdateArgs>();
@@ -271,13 +288,27 @@ int main(int argc, char** argv) {
 
     auto add_args = std::make_shared<KitAddArgs>();
     kit_add_pool.push_back(add_args);
-    auto* add = parent->add_subcommand("add", "Enable a kit in reflet.toml and sync reflet.config.cmake");
-    add->add_option("name", add_args->name, "Kit name")->required();
-    add->add_option("--source", add_args->source, "Kit source: local | submodule | github")
-        ->check(CLI::IsMember({"local", "submodule", "github"}));
+    auto* add = parent->add_subcommand("add", "Add a registry, git, or local kit to reflet.toml and sync CMake");
+    add->add_option("name", add_args->name, "Kit id, git URL, or local directory path")->required();
+    add->add_option("--source", add_args->source, "Kit source: local | submodule | git | github")
+        ->check(CLI::IsMember({"local", "submodule", "git", "github"}));
+    add->add_option("--ref", add_args->ref, "Git branch, tag, or commit ref");
+    add->add_option("--id", add_args->id, "Override kit identifier");
+    add->add_option("--target", add_args->target, "Override CMake target name");
     add->add_option("--file", add_args->file, "Path to reflet.toml");
     add->callback([&, add_args]() {
-      exit_code = reflet::cli::runKitAddCommand(ctx, add_args->name, add_args->source, add_args->file);
+      exit_code = reflet::cli::runKitAddCommand(ctx, add_args->name, add_args->source, add_args->ref, add_args->id,
+                                                add_args->target, add_args->file);
+    });
+
+    auto rm_args = std::make_shared<KitRemoveArgs>();
+    kit_remove_pool.push_back(rm_args);
+    auto* rm = parent->add_subcommand("remove", "Remove a kit from reflet.toml and resync CMake");
+    rm->add_option("id", rm_args->id, "Kit id to remove")->required();
+    rm->add_flag("--delete", rm_args->delete_files, "Delete local/vendored kit directory when safe");
+    rm->add_option("--file", rm_args->file, "Path to reflet.toml");
+    rm->callback([&, rm_args]() {
+      exit_code = reflet::cli::runKitRemoveCommand(ctx, rm_args->id, rm_args->delete_files, rm_args->file);
     });
 
     for (const char* sub_name : {"status", "check", "verify-map", "history"}) {
@@ -327,6 +358,21 @@ int main(int argc, char** argv) {
     create->add_option("--ed25519-key", release_opts.ed25519_key,
                        "Optional Ed25519 seed (file or 64-char hex) to sign base release SHA-256");
     create->callback([&]() { exit_code = reflet::cli::runReleaseCreateCommand(release_opts); });
+
+    auto* pub = rel->add_subcommand("publish", "Publish a base release to reflet-ota-server / GitHub Releases");
+    pub->add_option("--server", release_pub_opts.server, "OTA server base URL");
+    pub->add_option("--token", release_pub_opts.token, "Bearer admin token (fallback: $REFLET_OTA_TOKEN)");
+    pub->add_option("--app-id", release_pub_opts.app_id, "Application identifier")->required();
+    pub->add_option("--app-name", release_pub_opts.app_name, "Optional display name for auto-created app");
+    pub->add_option("--channel", release_pub_opts.channel, "Release channel (default: stable)");
+    pub->add_option("--version", release_pub_opts.version, "Release semver (major.minor.patch)")->required();
+    pub->add_option("--platform", release_pub_opts.platform, "Target platform")->required();
+    pub->add_option("--arch", release_pub_opts.arch, "Target CPU architecture")->required();
+    pub->add_option("--file", release_pub_opts.file_path, "Path to release artifact (.fpak/archive)")->required();
+    pub->add_option("--ed25519-pub", release_pub_opts.ed25519_pub, "Optional Ed25519 public key (file or 64-char hex)");
+    pub->add_option("--github-release", release_pub_opts.github_release, "Upload asset to GitHub Release owner/repo");
+    pub->add_option("--tag", release_pub_opts.tag, "Optional GitHub Release tag (default: v<version>)");
+    pub->callback([&]() { exit_code = reflet::cli::runReleasePublishCommand(ctx, release_pub_opts); });
   }
 
   // reflet patch <create|inspect|verify>
@@ -351,6 +397,9 @@ int main(int argc, char** argv) {
     create->add_option("--key", patch_create_opts.hmac_key, "Optional HMAC-SHA256 signing key");
     create->add_option("--ed25519-key", patch_create_opts.ed25519_key,
                        "Optional Ed25519 signing seed (file or 64-char hex)");
+    create->add_option("--compression", patch_create_opts.compression, "Entry compression: auto | zstd | lzma | none")
+        ->check(CLI::IsMember({"auto", "zstd", "lzma", "none"}));
+    create->add_flag("--no-delta", patch_create_opts.no_delta, "Disable binary delta encoding against --base");
     create->add_option("--design", patch_create_opts.design_path, "Optional OTDG design patch payload");
     create->add_option("--ui", patch_create_opts.ui_path, "Optional OTUI declarative UI patch payload");
     create->add_option("--native-module", patch_create_opts.native_module_path,
@@ -392,16 +441,63 @@ int main(int argc, char** argv) {
       patch_verify_opts.has_kit_abi = kabi_opt->count() > 0;
       exit_code = reflet::cli::runPatchVerifyCommand(patch_verify_opts);
     });
+
+    auto* pub = patch->add_subcommand("publish", "Publish a .rpatch bundle to reflet-ota-server / GitHub Releases");
+    pub->add_option("--server", patch_pub_opts.server, "OTA server base URL");
+    pub->add_option("--token", patch_pub_opts.token, "Bearer admin token (fallback: $REFLET_OTA_TOKEN)");
+    pub->add_option("--app-id", patch_pub_opts.app_id, "Application identifier")->required();
+    pub->add_option("--channel", patch_pub_opts.channel, "Release channel (default: stable)");
+    pub->add_option("--version", patch_pub_opts.version, "Target host semver")->required();
+    pub->add_option("--platform", patch_pub_opts.platform, "Target platform")->required();
+    pub->add_option("--arch", patch_pub_opts.arch, "Target CPU architecture")->required();
+    pub->add_option("--file", patch_pub_opts.file_path, "Path to .rpatch bundle")->required();
+    pub->add_option("--patch-number", patch_pub_opts.patch_number, "Optional monotonic patch number");
+    pub->add_option("--rollout", patch_pub_opts.rollout_pct, "Initial rollout percentage (0-100)")
+        ->check(CLI::Range(0u, 100u));
+    pub->add_flag("--delta", patch_pub_opts.is_delta, "Mark patch as containing binary delta entries");
+    pub->add_option("--compression", patch_pub_opts.compression, "Compression label: none | zstd | lzma | auto")
+        ->check(CLI::IsMember({"none", "zstd", "lzma", "auto"}));
+    pub->add_option("--ed25519-pub", patch_pub_opts.ed25519_pub, "Optional Ed25519 public key (file or 64-char hex)");
+    pub->add_option("--ed25519-sig", patch_pub_opts.ed25519_sig, "Optional Ed25519 signature (file or hex)");
+    pub->add_option("--github-release", patch_pub_opts.github_release, "Upload asset to GitHub Release owner/repo");
+    pub->add_option("--tag", patch_pub_opts.tag, "Optional GitHub Release tag (default: v<version>)");
+    pub->callback([&]() { exit_code = reflet::cli::runPatchPublishCommand(ctx, patch_pub_opts); });
+
+    auto* rollout = patch->add_subcommand("rollout", "Update rollout percentage of a published patch");
+    rollout->add_option("--server", patch_rollout_opts.server, "OTA server base URL")->required();
+    rollout->add_option("--token", patch_rollout_opts.token, "Bearer admin token (fallback: $REFLET_OTA_TOKEN)");
+    rollout->add_option("--id", patch_rollout_opts.patch_id, "Patch ID")->required();
+    rollout->add_option("--pct", patch_rollout_opts.pct, "Target rollout percentage (0-100)")
+        ->required()
+        ->check(CLI::Range(0u, 100u));
+    rollout->callback([&]() { exit_code = reflet::cli::runPatchRolloutCommand(ctx, patch_rollout_opts); });
+
+    auto* rollback = patch->add_subcommand("rollback", "Roll back a published patch on reflet-ota-server");
+    rollback->add_option("--server", patch_rollback_opts.server, "OTA server base URL")->required();
+    rollback->add_option("--token", patch_rollback_opts.token, "Bearer admin token (fallback: $REFLET_OTA_TOKEN)");
+    rollback->add_option("--id", patch_rollback_opts.patch_id, "Patch ID")->required();
+    rollback->callback([&]() { exit_code = reflet::cli::runPatchRollbackCommand(ctx, patch_rollback_opts); });
   }
 
   // reflet build
   {
-    auto* cmd = app.add_subcommand("build", "Sync reflet.config.cmake, optionally strip/pack assets, and build");
+    auto* cmd = app.add_subcommand("build", "Sync config/kits CMake, optionally strip/pack assets, and build");
     cmd->add_option("--preset", build_opts.preset, "CMake configure/build preset");
     cmd->add_option("--config", build_opts.config_file, "Path to reflet.toml");
     cmd->add_flag("--strip", build_opts.strip, "Run `reflet assets strip` before building");
     cmd->add_flag("--pack", build_opts.pack, "Run `reflet assets pack` before building");
     cmd->callback([&]() { exit_code = reflet::cli::runBuildCommand(ctx, build_opts); });
+  }
+
+  // reflet run
+  {
+    auto* cmd = app.add_subcommand("run", "Build (if needed) and launch the project executable");
+    cmd->add_option("--preset", run_opts.preset, "CMake configure/build preset");
+    cmd->add_option("--config", run_opts.config_file, "Path to reflet.toml");
+    cmd->add_flag("--strip", run_opts.strip, "Run `reflet assets strip` before building");
+    cmd->add_flag("--pack", run_opts.pack, "Run `reflet assets pack` before building");
+    cmd->allow_extras();
+    cmd->callback([&, cmd]() { exit_code = reflet::cli::runRunCommand(ctx, run_opts, cmd->remaining()); });
   }
 
   try {

@@ -17,6 +17,8 @@ src/
     terminal.{h,cpp}        Win32 VT + ANSI colors and status badges
   github/
     auth.{h,cpp}            Token cascade (env -> gh -> git credential) and redaction
+    kit_manifest.{h,cpp}    reflet-kit.toml loader, CMake inference, [[kits.custom]] & reflet.kits.cmake sync
+    publish_client.{h,cpp}  reflet-ota-server HTTP & GitHub Releases publishing client (curl / gh)
     registry.{h,cpp}        Dynamic kits.json registry loader, updater, and kit resolver
     upstream.{h,cpp}        upstream.json Schema v2 status, verify-map, generate, plan, fetch, clean
   assets/
@@ -40,11 +42,11 @@ Kit registry (`kits.json`) resolution:
 2. `<cache>/registry/kits.json` (populated by `reflet kit update`)
 3. Sibling `../reflet-registry/kits.json`
 
-External kits resolve from `kits/<id>` (submodule), sibling `../<sibling_dir>`, or in-tree `<reflet_root>/reflet_kits/<id>`.
+External kits resolve from `kits/<id>` (submodule), sibling `../<sibling_dir>`, or in-tree `<reflet_root>/reflet_kits/<id>`. Unofficial/third-party kits declared in `[[kits.custom]]` (added from a local path or git URL via `reflet kit add`, reading `reflet-kit.toml` or inferring from `CMakeLists.txt`) are emitted into `reflet.kits.cmake` (`REFLET_EXTRA_KITS` and `INTERFACE` target `reflet_project_kits`).
 
 ## Submodules (`third_party/`)
 
-- `fpak` (`reflet-cpp/fpak`) — `.fpak` v1 reader, builder, CRC-32, FNV-1a 64, SHA-256/HMAC, and RFC 8032 Ed25519
+- `fpak` (`reflet-cpp/fpak`) — `.fpak` v1 reader, builder, Zstd/LZMA compression & binary delta codec, CRC-32, FNV-1a 64, SHA-256/HMAC, and RFC 8032 Ed25519 (OpenSSL 3 EVP)
 - `fmts` (`reflet-cpp/fmts`) — `.fmts` v1 MTSDF font atlas reader and writer
 - `reflet-ota` (`reflet-cpp/reflet-ota`) — shared `ota_wire.h` metadata and ABI contract definitions
 - `cli11` (`CLIUtils/CLI11` `v2.4.2`, BSD-3-Clause) — command-line parser

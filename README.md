@@ -11,13 +11,14 @@ reflet doctor [-v] [--json]
 reflet setup [--tool hb-subset|shaderc|msdf-atlas-gen|all] [--check]
 reflet create my-app --template material --kit-source submodule|github|local --ota --strip-fonts
 reflet config sync [--file reflet.toml] [--out reflet.config.cmake]
-reflet pack --out app.fpak --assets assets --ed25519-key ota_ed25519.key
+reflet pack --out app.fpak --assets assets --compression zstd --ed25519-key ota_ed25519.key
 reflet font bake-fmts atlas.bin atlas.json font.fmts [--generate ...]
 reflet assets <fetch|strip|pack|clean>
-reflet kit <list|update|add|status|check|generate|plan|verify-map|history>
-reflet release create --version 1.0.0 --base-fpak base.fpak --ed25519-key ota_ed25519.key
-reflet patch <keygen|create|inspect|verify>
+reflet kit <list|update|add|remove|status|check|generate|plan|verify-map|history>
+reflet release <create|publish>
+reflet patch <keygen|create|inspect|verify|publish|rollout|rollback>
 reflet build [--preset release] [--strip] [--pack]
+reflet run [--preset release] [-- <app-args>]
 ```
 
 ## Quick start

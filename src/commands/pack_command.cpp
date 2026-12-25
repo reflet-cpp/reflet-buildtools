@@ -77,7 +77,24 @@ namespace reflet::cli {
         return false;
       }
       const RefletEntryKind effective_kind = resolveKind(kind, fname);
-      builder.add(entry_name, *bytes, static_cast<uint8_t>(effective_kind), fpak::entry_flags::kNone);
+      const std::string comp = toLowerAscii(opts.compression);
+      if (comp == "zstd") {
+        if (!builder.addCompressed(entry_name, *bytes, fpak::CompressionCodec::Zstd,
+                                   static_cast<uint8_t>(effective_kind))) {
+          std::fprintf(stderr, "[reflet pack] warning: zstd failed for %s; storing raw\n", pathToUtf8(p).c_str());
+          builder.add(entry_name, *bytes, static_cast<uint8_t>(effective_kind), fpak::entry_flags::kNone);
+        }
+      } else if (comp == "lzma") {
+        if (!builder.addCompressed(entry_name, *bytes, fpak::CompressionCodec::Lzma,
+                                   static_cast<uint8_t>(effective_kind))) {
+          std::fprintf(stderr, "[reflet pack] warning: lzma failed for %s; storing raw\n", pathToUtf8(p).c_str());
+          builder.add(entry_name, *bytes, static_cast<uint8_t>(effective_kind), fpak::entry_flags::kNone);
+        }
+      } else if (comp == "auto") {
+        builder.addAutoEncoded(entry_name, *bytes, std::nullopt, static_cast<uint8_t>(effective_kind));
+      } else {
+        builder.add(entry_name, *bytes, static_cast<uint8_t>(effective_kind), fpak::entry_flags::kNone);
+      }
       ++count;
       if (opts.verbose) {
         std::printf("  + %.*s (kind=%u, %zu B)\n", static_cast<int>(entry_name.size()), entry_name.data(),

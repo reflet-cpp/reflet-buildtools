@@ -6,6 +6,7 @@
 #include "base/cli_context.h"
 
 #include <string>
+#include <vector>
 
 namespace reflet::cli {
 
@@ -17,5 +18,8 @@ namespace reflet::cli {
   };
 
   [[nodiscard]] int runBuildCommand(const CliContext& ctx, const BuildOptions& opts);
+  [[nodiscard]] int runRunCommand(const CliContext& ctx,
+                                  const BuildOptions& opts,
+                                  const std::vector<std::string>& app_args);
 
 }  // namespace reflet::cli

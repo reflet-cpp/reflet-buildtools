@@ -12,6 +12,7 @@ namespace reflet::cli {
     std::string out_path{};
     std::string hmac_key{};
     std::string ed25519_key{};
+    std::string compression{"none"};  // none | zstd | lzma | auto
     bool no_sign{false};
     bool preserve_dirs{false};
     bool verbose{false};

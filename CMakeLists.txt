@@ -107,6 +107,8 @@ add_library(reflet_cli_base STATIC
   src/platform/process.cpp
   src/platform/terminal.cpp
   src/github/auth.cpp
+  src/github/kit_manifest.cpp
+  src/github/publish_client.cpp
   src/github/registry.cpp
   src/github/upstream.cpp
   src/assets/fmts_baker.cpp

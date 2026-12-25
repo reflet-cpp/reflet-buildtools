@@ -4,9 +4,11 @@
 #include "base/hex.h"
 #include "commands/config_command.h"
 #include "commands/create_command.h"
+#include "commands/kit_command.h"
 #include "commands/pack_command.h"
 #include "commands/patch_command.h"
 #include "commands/release_command.h"
+#include "github/kit_manifest.h"
 #include "github/registry.h"
 #include "github/upstream.h"
 #include "ota/patch_format.h"
@@ -316,10 +318,13 @@ namespace {
     sub_opts.kit_source = "submodule";
     EXPECT_TRUE(cli::runCreateCommand(ctx, sub_opts) == 0);
     const auto sub_cm = cli::readAllText(tmp / "SubDemo" / "CMakeLists.txt");
+    const auto sub_kits_cm = cli::readAllText(tmp / "SubDemo" / "reflet.kits.cmake");
     EXPECT_TRUE(sub_cm.has_value());
     EXPECT_TRUE(sub_cm->find("if(NOT TARGET Reflet::Ui)") != std::string::npos);
     EXPECT_TRUE(sub_cm->find("third_party/reflet") != std::string::npos);
-    EXPECT_TRUE(sub_cm->find("kits/material") != std::string::npos);
+    EXPECT_TRUE(sub_cm->find("reflet.kits.cmake") != std::string::npos);
+    EXPECT_TRUE(sub_kits_cm.has_value());
+    EXPECT_TRUE(sub_kits_cm->find("kits/material") != std::string::npos);
 
     const fs::path bad_toml = tmp / "bad.toml";
     EXPECT_TRUE(cli::writeAllText(bad_toml, "[broken\nkey = "));
@@ -374,6 +379,153 @@ namespace {
 
     const auto kver = cli::runProcess({bin, "kit", "verify-map", "--kit", "material"});
     EXPECT_TRUE(kver.launched && kver.exit_code == 0 && kver.stdout_text.find("112/112") != std::string::npos);
+
+    // Help / flag parsing smoke tests for Wave 2 subcommands
+    for (const std::vector<std::string>& args : std::vector<std::vector<std::string>>{
+             {bin, "release", "publish", "--help"},
+             {bin, "patch", "publish", "--help"},
+             {bin, "patch", "rollout", "--help"},
+             {bin, "patch", "rollback", "--help"},
+             {bin, "run", "--help"},
+             {bin, "kit", "remove", "--help"},
+         }) {
+      const auto h = cli::runProcess(args);
+      EXPECT_TRUE(h.launched && h.exit_code == 0 && !h.stdout_text.empty());
+    }
+
+    const auto rel_h = cli::runProcess({bin, "release", "publish", "--help"});
+    EXPECT_TRUE(rel_h.stdout_text.find("--server") != std::string::npos &&
+                rel_h.stdout_text.find("--github-release") != std::string::npos &&
+                rel_h.stdout_text.find("--app-id") != std::string::npos);
+    const auto pat_h = cli::runProcess({bin, "patch", "publish", "--help"});
+    EXPECT_TRUE(pat_h.stdout_text.find("--rollout") != std::string::npos &&
+                pat_h.stdout_text.find("--delta") != std::string::npos &&
+                pat_h.stdout_text.find("--compression") != std::string::npos);
+  }
+
+  void testUnofficialKitAddAndRemove() {
+    const fs::path tmp = makeTempDir("custom_kit");
+    const fs::path kit_dir = tmp / "my-fancy-kit";
+    const fs::path proj_dir = tmp / "demo-app";
+    std::error_code ec;
+    fs::create_directories(kit_dir, ec);
+
+    EXPECT_TRUE(cli::writeAllText(kit_dir / "CMakeLists.txt",
+                                  "cmake_minimum_required(VERSION 3.25)\n"
+                                  "project(my_fancy_kit LANGUAGES CXX)\n"
+                                  "add_library(fancy_kit INTERFACE)\n"
+                                  "add_library(Fancy::Kit ALIAS fancy_kit)\n"));
+    EXPECT_TRUE(cli::writeAllText(kit_dir / "reflet-kit.toml",
+                                  "schema = 1\n"
+                                  "id = \"fancy\"\n"
+                                  "name = \"Fancy Kit\"\n"
+                                  "version = \"0.2.0\"\n"
+                                  "kind = \"external\"\n"
+                                  "description = \"Test custom kit\"\n"
+                                  "cmake_target = \"Fancy::Kit\"\n"
+                                  "min_reflet_abi = 1\n"));
+
+    cli::CliContext ctx;
+    cli::CreateOptions co;
+    co.name = "demo-app";
+    co.parent_dir = cli::pathToUtf8(tmp);
+    co.tmpl = "app";
+    co.kit_source = "local";
+    EXPECT_TRUE(cli::runCreateCommand(ctx, co) == 0);
+
+    const auto app_cm = cli::readAllText(proj_dir / "CMakeLists.txt");
+    EXPECT_TRUE(app_cm.has_value());
+    EXPECT_TRUE(app_cm->find("reflet.kits.cmake") != std::string::npos);
+    EXPECT_TRUE(app_cm->find("reflet_project_kits") != std::string::npos);
+
+    const fs::path toml_path = proj_dir / "reflet.toml";
+    EXPECT_TRUE(cli::runKitAddCommand(ctx, cli::pathToUtf8(kit_dir), "local", "", "", "", cli::pathToUtf8(toml_path)) ==
+                0);
+
+    const auto toml_after_add = cli::readAllText(toml_path);
+    EXPECT_TRUE(toml_after_add.has_value());
+    EXPECT_TRUE(toml_after_add->find("[[kits.custom]]") != std::string::npos);
+    EXPECT_TRUE(toml_after_add->find("id = \"fancy\"") != std::string::npos);
+
+    const auto kits_cmake = cli::readAllText(proj_dir / "reflet.kits.cmake");
+    EXPECT_TRUE(kits_cmake.has_value());
+    EXPECT_TRUE(kits_cmake->find("REFLET_EXTRA_KITS") != std::string::npos);
+    EXPECT_TRUE(kits_cmake->find("Fancy::Kit") != std::string::npos);
+    EXPECT_TRUE(kits_cmake->find("reflet_link_project_kits") != std::string::npos);
+
+    EXPECT_TRUE(cli::runKitRemoveCommand(ctx, "fancy", false, cli::pathToUtf8(toml_path)) == 0);
+    const auto kits_cmake_rm = cli::readAllText(proj_dir / "reflet.kits.cmake");
+    EXPECT_TRUE(kits_cmake_rm.has_value());
+    EXPECT_TRUE(kits_cmake_rm->find("Fancy::Kit") == std::string::npos);
+
+    fs::remove_all(tmp, ec);
+  }
+
+  void testDeltaAndCompressionPatch() {
+    const fs::path tmp = makeTempDir("delta_patch");
+    constexpr size_t kSize = 256u * 1024u;
+    std::vector<uint8_t> base_data(kSize);
+    for (size_t i = 0; i < kSize; ++i) {
+      base_data[i] = static_cast<uint8_t>((i * 131u + 17u) & 0xFFu);
+    }
+    std::vector<uint8_t> new_data = base_data;
+    // Small localized mutation inside a 256 KiB high-entropy asset.
+    for (size_t i = 4096; i < 4096 + 64; ++i) {
+      new_data[i] ^= 0x5Au;
+    }
+
+    fpak::Builder base_b;
+    base_b.add("assets/blob.bin", base_data, static_cast<uint8_t>(cli::RefletEntryKind::Asset));
+    const fs::path base_path = tmp / "base.fpak";
+    EXPECT_TRUE(cli::writeAllBytes(base_path, base_b.build(fpak::flags::kHasSha256)));
+
+    fpak::Builder new_b;
+    new_b.add("assets/blob.bin", new_data, static_cast<uint8_t>(cli::RefletEntryKind::Asset));
+    const fs::path new_path = tmp / "new.fpak";
+    EXPECT_TRUE(cli::writeAllBytes(new_path, new_b.build(fpak::flags::kHasSha256)));
+
+    // 1. Default auto delta compression must shrink 256 KiB by >90%.
+    const fs::path auto_patch = tmp / "auto.rpatch";
+    cli::PatchCreateOptions pc;
+    pc.base_path = cli::pathToUtf8(base_path);
+    pc.new_path = cli::pathToUtf8(new_path);
+    pc.out_path = cli::pathToUtf8(auto_patch);
+    pc.patch_number = 1;
+    pc.platform = "linux";
+    EXPECT_TRUE(cli::runPatchCreateCommand(pc) == 0);
+
+    std::error_code ec;
+    const auto auto_size = fs::file_size(auto_patch, ec);
+    EXPECT_TRUE(!ec && auto_size < (kSize / 10u));
+
+    const auto inspect_auto = cli::runProcess({REFLET_CLI_BIN_PATH, "patch", "inspect", cli::pathToUtf8(auto_patch)});
+    EXPECT_TRUE(inspect_auto.launched && inspect_auto.exit_code == 0);
+    EXPECT_TRUE(inspect_auto.stdout_text.find("[DELTA-ZSTD]") != std::string::npos ||
+                inspect_auto.stdout_text.find("[DELTA-LZMA]") != std::string::npos);
+
+    cli::PatchVerifyOptions pv;
+    pv.file_path = cli::pathToUtf8(auto_patch);
+    pv.base_path = cli::pathToUtf8(base_path);
+    pv.platform = "linux";
+    EXPECT_TRUE(cli::runPatchVerifyCommand(pv) == 0);
+
+    // 2. --no-delta + --compression lzma
+    const fs::path lzma_patch = tmp / "lzma_nodelta.rpatch";
+    cli::PatchCreateOptions pc_lzma = pc;
+    pc_lzma.out_path = cli::pathToUtf8(lzma_patch);
+    pc_lzma.compression = "lzma";
+    pc_lzma.no_delta = true;
+    EXPECT_TRUE(cli::runPatchCreateCommand(pc_lzma) == 0);
+
+    const auto inspect_lzma = cli::runProcess({REFLET_CLI_BIN_PATH, "patch", "inspect", cli::pathToUtf8(lzma_patch)});
+    EXPECT_TRUE(inspect_lzma.launched && inspect_lzma.exit_code == 0);
+    EXPECT_TRUE(inspect_lzma.stdout_text.find("[DELTA-") == std::string::npos);
+    EXPECT_TRUE(inspect_lzma.stdout_text.find("[LZMA]") != std::string::npos);
+
+    pv.file_path = cli::pathToUtf8(lzma_patch);
+    EXPECT_TRUE(cli::runPatchVerifyCommand(pv) == 0);
+
+    fs::remove_all(tmp, ec);
   }
 
 }  // namespace
@@ -385,6 +537,8 @@ int main() {
   testRegistryAndSiblingKitResolution();
   testTomlConfigAndCreate();
   testIconScanner();
+  testUnofficialKitAddAndRemove();
+  testDeltaAndCompressionPatch();
   testCliBinarySmoke();
 
   if (g_failures > 0) {

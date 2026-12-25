@@ -12,9 +12,16 @@ namespace reflet::cli {
   [[nodiscard]] int runKitListCommand(const CliContext& ctx);
   [[nodiscard]] int runKitUpdateCommand(const CliContext& ctx, std::string_view url_override);
   [[nodiscard]] int runKitAddCommand(const CliContext& ctx,
-                                     std::string_view kit_name,
+                                     std::string_view spec,
                                      std::string_view source,
+                                     std::string_view ref_override,
+                                     std::string_view id_override,
+                                     std::string_view target_override,
                                      std::string_view toml_file);
+  [[nodiscard]] int runKitRemoveCommand(const CliContext& ctx,
+                                        std::string_view kit_id,
+                                        bool delete_files,
+                                        std::string_view toml_file);
   [[nodiscard]] int runKitGenerateCommand(const CliContext& ctx, std::string_view kit, bool check_only);
   [[nodiscard]] int runKitPlanCommand(const CliContext& ctx,
                                       std::string_view kit,

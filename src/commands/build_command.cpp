@@ -2,6 +2,7 @@
 
 #include "commands/assets_command.h"
 #include "commands/config_command.h"
+#include "github/kit_manifest.h"
 #include "platform/paths.h"
 #include "platform/process.h"
 
@@ -27,7 +28,13 @@ namespace reflet::cli {
         std::fprintf(stderr, "ERROR: %s\n", err.c_str());
         return 1;
       }
-      std::printf("Synced %s from %s\n", pathToUtf8(out_cfg).c_str(), pathToUtf8(toml_path).c_str());
+      const fs::path out_kits = toml_path.parent_path() / "reflet.kits.cmake";
+      if (!syncKitsCmakeFile(ctx, toml_path, out_kits, err)) {
+        std::fprintf(stderr, "ERROR: %s\n", err.c_str());
+        return 1;
+      }
+      std::printf("Synced %s and %s from %s\n", pathToUtf8(out_cfg).c_str(), pathToUtf8(out_kits).c_str(),
+                  pathToUtf8(toml_path).c_str());
 
       toml::table doc;
       if (loadTomlFile(toml_path, doc, err)) {
@@ -110,6 +117,53 @@ namespace reflet::cli {
     std::printf("+ %s\n", formatCommand(bld_cmd).c_str());
     const ProcessResult bld_res = runProcess(bld_cmd, popts);
     return bld_res.launched ? bld_res.exit_code : 1;
+  }
+
+  int runRunCommand(const CliContext& ctx, const BuildOptions& opts, const std::vector<std::string>& app_args) {
+    namespace fs = std::filesystem;
+    const int build_rc = runBuildCommand(ctx, opts);
+    if (build_rc != 0) {
+      return build_rc;
+    }
+
+    std::string proj_name;
+    toml::table doc;
+    std::string err;
+    if (loadTomlFile(opts.config_file, doc, err)) {
+      if (auto n = doc.at_path("project.name").value<std::string>()) {
+        proj_name = *n;
+      }
+    }
+    if (proj_name.empty()) {
+      std::error_code ec;
+      proj_name = pathToUtf8(fs::current_path(ec).filename());
+    }
+
+    const fs::path build_dir = opts.preset.empty() ? fs::path("build") : (fs::path("build") / opts.preset);
+    const std::string exe_name = proj_name + std::string(exeSuffix());
+    fs::path binary;
+    std::error_code ec;
+    for (const fs::path& cand : {build_dir / "bin" / exe_name, build_dir / exe_name,
+                                 build_dir / "bin" / "Release" / exe_name, build_dir / "Release" / exe_name}) {
+      if (fs::is_regular_file(cand, ec) && !ec) {
+        binary = cand;
+        break;
+      }
+      ec.clear();
+    }
+    if (binary.empty()) {
+      std::fprintf(stderr, "ERROR: Built executable '%s' not found under %s.\n", exe_name.c_str(),
+                   pathToUtf8(build_dir).c_str());
+      return 1;
+    }
+
+    std::vector<std::string> cmd = {pathToUtf8(binary)};
+    cmd.insert(cmd.end(), app_args.begin(), app_args.end());
+    std::printf("+ %s\n", formatCommand(cmd).c_str());
+    ProcessOptions popts;
+    popts.inherit_stdio = true;
+    const ProcessResult res = runProcess(cmd, popts);
+    return res.launched ? res.exit_code : 1;
   }
 
 }  // namespace reflet::cli

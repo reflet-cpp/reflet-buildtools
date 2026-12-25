@@ -312,31 +312,82 @@ namespace reflet::cli {
       }
     };
 
+    const std::string comp = toLowerAscii(opts.compression);
+    if (comp != "auto" && comp != "zstd" && comp != "lzma" && comp != "none") {
+      std::fprintf(stderr, "ERROR: Invalid --compression '%s' (expected auto|zstd|lzma|none).\n",
+                   opts.compression.c_str());
+      return 1;
+    }
+
     std::size_t added = 0;
     std::size_t modified = 0;
     std::size_t deleted = 0;
+    std::size_t raw_total_bytes = 0;
+    std::size_t encoded_total_bytes = 0;
+
+    auto addPatchEntry = [&](uint64_t eid, uint8_t kind, std::span<const uint8_t> new_data,
+                             std::optional<std::span<const uint8_t>> base_data) {
+      raw_total_bytes += new_data.size();
+      const bool use_delta = !opts.no_delta && base_data.has_value() && !base_data->empty();
+      if (comp == "none") {
+        builder.add(eid, new_data, kind, fpak::entry_flags::kNone);
+        encoded_total_bytes += new_data.size();
+      } else if (comp == "zstd") {
+        bool ok = use_delta ? builder.addDelta(eid, *base_data, new_data, fpak::DeltaCodec::Zstd, kind)
+                            : builder.addCompressed(eid, new_data, fpak::CompressionCodec::Zstd, kind);
+        if (!ok) {
+          builder.add(eid, new_data, kind, fpak::entry_flags::kNone);
+        }
+      } else if (comp == "lzma") {
+        bool ok = use_delta ? builder.addDelta(eid, *base_data, new_data, fpak::DeltaCodec::Lzma, kind)
+                            : builder.addCompressed(eid, new_data, fpak::CompressionCodec::Lzma, kind);
+        if (!ok) {
+          builder.add(eid, new_data, kind, fpak::entry_flags::kNone);
+        }
+      } else {
+        builder.addAutoEncoded(eid, new_data, use_delta ? base_data : std::nullopt, kind);
+      }
+    };
 
     for (const auto& [eid, nrec] : new_map) {
       if (isReservedOtaEntryId(eid)) {
         continue;
       }
-      const auto npayload = new_view.payloadFor(nrec);
-      if (!npayload) {
+      // Decode new entry to raw bytes first so re-encoding/deltaing works cleanly on compressed inputs too.
+      std::vector<uint8_t> new_decoded;
+      std::optional<std::span<const uint8_t>> new_raw_opt;
+      if ((nrec.flags & fpak::entry_flags::kCodecMask) == 0u) {
+        new_raw_opt = new_view.payloadFor(nrec);
+      } else {
+        if (new_view.decodeEntry(nrec, std::nullopt, new_decoded) != fpak::Status::Ok) {
+          new_raw_opt = new_view.payloadFor(nrec);
+        } else {
+          new_raw_opt = new_decoded;
+        }
+      }
+      if (!new_raw_opt) {
         continue;
       }
       const auto bit = base_map.find(eid);
       if (bit == base_map.end()) {
-        builder.add(eid, *npayload, nrec.kind, nrec.flags);
+        addPatchEntry(eid, nrec.kind, *new_raw_opt, std::nullopt);
         recordCap(nrec.kind);
         ++added;
       } else {
-        const auto bpayload = base_view.payloadFor(bit->second);
+        std::vector<uint8_t> base_decoded;
+        std::optional<std::span<const uint8_t>> base_raw_opt;
+        if ((bit->second.flags & fpak::entry_flags::kCodecMask) == 0u) {
+          base_raw_opt = base_view.payloadFor(bit->second);
+        } else if (base_view.decodeEntry(bit->second, std::nullopt, base_decoded) == fpak::Status::Ok) {
+          base_raw_opt = base_decoded;
+        } else {
+          base_raw_opt = base_view.payloadFor(bit->second);
+        }
         const bool same_bytes =
-            bpayload.has_value() && (npayload->size() == bpayload->size()) &&
-            (npayload->empty() || std::memcmp(npayload->data(), bpayload->data(), npayload->size()) == 0);
-        if (bit->second.kind != nrec.kind || bit->second.flags != nrec.flags || bit->second.crc32 != nrec.crc32 ||
-            !same_bytes) {
-          builder.add(eid, *npayload, nrec.kind, nrec.flags);
+            base_raw_opt.has_value() && (new_raw_opt->size() == base_raw_opt->size()) &&
+            (new_raw_opt->empty() || std::memcmp(new_raw_opt->data(), base_raw_opt->data(), new_raw_opt->size()) == 0);
+        if (bit->second.kind != nrec.kind || !same_bytes) {
+          addPatchEntry(eid, nrec.kind, *new_raw_opt, base_raw_opt);
           recordCap(nrec.kind);
           ++modified;
         }
@@ -430,15 +481,23 @@ namespace reflet::cli {
       return 1;
     }
 
+    (void)encoded_total_bytes;
+    double savings_pct = 0.0;
+    if (raw_total_bytes > 0u && out_bytes.size() < raw_total_bytes) {
+      savings_pct =
+          100.0 * static_cast<double>(raw_total_bytes - out_bytes.size()) / static_cast<double>(raw_total_bytes);
+    }
     std::printf(
-        "Wrote %s (%zu bytes, signed=%s)\n"
+        "Wrote %s (%zu bytes, signed=%s, compression=%s, delta=%s)\n"
         "  patch_number=%u platform=%s kind=%s min_abi=%u\n"
         "  capabilities=%s\n"
         "  base_sha256=%s\n"
-        "  delta: +%zu added, ~%zu modified, -%zu tombstones\n",
-        opts.out_path.c_str(), out_bytes.size(), sign_mode, opts.patch_number, patchPlatformName(platform),
+        "  delta: +%zu added, ~%zu modified, -%zu tombstones (raw=%zu B, saved=%.1f%%)\n",
+        opts.out_path.c_str(), out_bytes.size(), sign_mode, comp.c_str(), opts.no_delta ? "off" : "on",
+        opts.patch_number, patchPlatformName(platform),
         patch_kind == RefletPatchKind::NativeModule ? "native" : "assets", opts.min_abi,
-        formatOtaCapabilities(contract.capabilities_mask).c_str(), toHex(base_sha).c_str(), added, modified, deleted);
+        formatOtaCapabilities(contract.capabilities_mask).c_str(), toHex(base_sha).c_str(), added, modified, deleted,
+        raw_total_bytes, savings_pct);
     return 0;
   }
 
@@ -577,6 +636,16 @@ namespace reflet::cli {
       }
       if ((e.flags & fpak::entry_flags::kTombstone) != 0u) {
         addTag("TOMBSTONE");
+      } else if ((e.flags & fpak::entry_flags::kDeltaZstd) != 0u) {
+        addTag("DELTA-ZSTD");
+      } else if ((e.flags & fpak::entry_flags::kDeltaLzma) != 0u) {
+        addTag("DELTA-LZMA");
+      } else if ((e.flags & fpak::entry_flags::kCompressedZstd) != 0u) {
+        addTag("ZSTD");
+      } else if ((e.flags & fpak::entry_flags::kCompressedLzma) != 0u) {
+        addTag("LZMA");
+      } else {
+        addTag("RAW");
       }
       std::printf("    0x%016" PRIx64 "  kind=%-14s off=%-6u size=%-8u crc32=0x%08x%s%s%s\n", e.id,
                   entryKindName(e.kind), e.offset, e.size, e.crc32, tags.empty() ? "" : " [", tags.c_str(),
@@ -673,6 +742,50 @@ namespace reflet::cli {
                      "  actual base:   %s\n",
                      toHex(meta.base_release_sha256).c_str(), toHex(base_sha).c_str());
         return 1;
+      }
+
+      // Verify compressed and delta entries decode cleanly against the supplied base bundle.
+      fpak::Status bst = fpak::Status::Ok;
+      std::optional<fpak::View> base_view;
+      if (base_raw->size() >= sizeof(fpak::Header)) {
+        fpak::Header bhdr{};
+        std::memcpy(&bhdr, base_raw->data(), sizeof(bhdr));
+        if ((bhdr.flags & fpak::flags::kHasEd25519) != 0u && !opts.ed25519_pub.empty()) {
+          std::string kerr;
+          if (const auto pub = loadKey32(opts.ed25519_pub, kerr)) {
+            base_view = fpak::View::mountEd25519(*base_raw, *pub, &bst);
+          }
+        } else if ((bhdr.flags & fpak::flags::kHasEd25519) == 0u) {
+          const std::span<const uint8_t> key_span(reinterpret_cast<const uint8_t*>(opts.hmac_key.data()),
+                                                  opts.hmac_key.size());
+          base_view = fpak::View::mount(
+              *base_raw, (bhdr.flags & fpak::flags::kHasHmacSha256) != 0u ? key_span : std::span<const uint8_t>{},
+              &bst);
+        }
+      }
+      for (uint32_t i = 0; i < mounted->entryCount(); ++i) {
+        const auto e = mounted->entryAt(i);
+        if (!e || (e->flags & fpak::entry_flags::kCodecMask) == 0u) {
+          continue;
+        }
+        std::optional<std::span<const uint8_t>> base_entry_data;
+        std::vector<uint8_t> base_entry_decoded;
+        if (base_view.has_value()) {
+          if (const auto be = base_view->findEntry(e->id)) {
+            if ((be->flags & fpak::entry_flags::kCodecMask) == 0u) {
+              base_entry_data = base_view->payloadFor(*be);
+            } else if (base_view->decodeEntry(*be, std::nullopt, base_entry_decoded) == fpak::Status::Ok) {
+              base_entry_data = base_entry_decoded;
+            }
+          }
+        }
+        std::vector<uint8_t> decoded;
+        const fpak::Status dst = mounted->decodeEntry(*e, base_entry_data, decoded);
+        if (dst != fpak::Status::Ok) {
+          std::fprintf(stderr, "FAIL: Failed to decode entry 0x%016" PRIx64 " against base: %s\n", e->id,
+                       fpakStatusString(dst));
+          return 1;
+        }
       }
     }
 

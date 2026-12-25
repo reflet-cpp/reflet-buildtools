@@ -16,6 +16,8 @@ namespace reflet::cli {
     std::string kind{"assets"};
     std::string hmac_key{};
     std::string ed25519_key{};
+    std::string compression{"auto"};  // auto | zstd | lzma | none
+    bool no_delta{false};
     std::string design_path{};
     std::string ui_path{};
     std::string native_module_path{};
