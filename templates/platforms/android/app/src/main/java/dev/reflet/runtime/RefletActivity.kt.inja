@@ -234,7 +234,7 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback, Choreographer.Fr
     super.onSaveInstanceState(outState)
   }
 
-  @Suppress("DEPRECATION")
+  @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
   override fun onBackPressed() {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       super.onBackPressed()

@@ -349,6 +349,14 @@ namespace reflet::cli {
     oss << "endif()\n\n";
     oss << "set(_reflet_project_extra_kits \"\")\n";
 
+    struct DeferredFetchKit {
+      std::string cmake_name{};
+      std::string target{};
+      std::string repo{};
+      std::string ref{"main"};
+    };
+    std::vector<DeferredFetchKit> deferred_fetches;
+
     std::vector<std::string> link_targets;
     auto pushUniqueTarget = [&](const std::string& t) {
       if (!t.empty() && std::find(link_targets.begin(), link_targets.end(), t) == link_targets.end()) {
@@ -356,7 +364,7 @@ namespace reflet::cli {
       }
     };
 
-    // 1. Registered/enabled kits
+    // 1. Registered/enabled kits (local folders first; git fetches deferred until after add_subdirectory(reflet)).
     for (const auto& kit_id : enabled_kits) {
       const KitRegistryEntry* entry = has_reg ? reg.find(kit_id) : nullptr;
       const std::string target =
@@ -364,18 +372,18 @@ namespace reflet::cli {
       const bool is_builtin = entry && entry->kind == "builtin";
       if (!is_builtin) {
         oss << "\n# Kit: " << kit_id << "\n";
-        oss << "if(NOT TARGET " << target << ")\n";
-        oss << "  if(EXISTS \"${CMAKE_CURRENT_LIST_DIR}/kits/" << kit_id << "/CMakeLists.txt\")\n";
-        oss << "    list(APPEND _reflet_project_extra_kits \"${CMAKE_CURRENT_LIST_DIR}/kits/" << kit_id << "\")\n";
-        if (entry && !entry->repo.empty() && entry->repo != "in-tree") {
-          oss << "  elseif(NOT REFLET_OFFLINE)\n";
-          oss << "    include(FetchContent)\n";
-          oss << "    FetchContent_Declare(reflet_kit_" << sanitizeSlug(kit_id) << " GIT_REPOSITORY \"" << entry->repo
-              << "\" GIT_TAG main GIT_SHALLOW TRUE)\n";
-          oss << "    FetchContent_MakeAvailable(reflet_kit_" << sanitizeSlug(kit_id) << ")\n";
-        }
-        oss << "  endif()\n";
+        oss << "if(NOT TARGET " << target << " AND EXISTS \"${CMAKE_CURRENT_LIST_DIR}/kits/" << kit_id
+            << "/CMakeLists.txt\")\n";
+        oss << "  list(APPEND _reflet_project_extra_kits \"${CMAKE_CURRENT_LIST_DIR}/kits/" << kit_id << "\")\n";
         oss << "endif()\n";
+        if (entry && !entry->repo.empty() && entry->repo != "in-tree") {
+          deferred_fetches.push_back(DeferredFetchKit{
+              .cmake_name = "reflet_kit_" + sanitizeSlug(kit_id),
+              .target = target,
+              .repo = entry->repo,
+              .ref = "main",
+          });
+        }
       }
       pushUniqueTarget(target);
     }
@@ -385,28 +393,21 @@ namespace reflet::cli {
       const std::string target = ck.cmake_target.empty() ? ("Reflet::Kit::" + toPascalCase(ck.id)) : ck.cmake_target;
       const std::string slug = sanitizeSlug(ck.id);
       oss << "\n# Custom kit: " << ck.id << " (source=" << ck.source << ")\n";
-      oss << "if(NOT TARGET " << target << ")\n";
       if (!ck.path.empty()) {
         const fs::path p(ck.path);
         const std::string cmake_path =
             p.is_absolute() ? cmakeEscapePath(ck.path) : ("${CMAKE_CURRENT_LIST_DIR}/" + cmakeEscapePath(ck.path));
-        oss << "  if(EXISTS \"" << cmake_path << "/CMakeLists.txt\")\n";
-        oss << "    list(APPEND _reflet_project_extra_kits \"" << cmake_path << "\")\n";
-        oss << "  endif()\n";
+        oss << "if(NOT TARGET " << target << " AND EXISTS \"" << cmake_path << "/CMakeLists.txt\")\n";
+        oss << "  list(APPEND _reflet_project_extra_kits \"" << cmake_path << "\")\n";
+        oss << "endif()\n";
       } else if (!ck.repo.empty()) {
-        oss << "  if(NOT REFLET_OFFLINE)\n";
-        oss << "    include(FetchContent)\n";
-        oss << "    FetchContent_Declare(reflet_custom_" << slug << " GIT_REPOSITORY \"" << ck.repo << "\"";
-        if (!ck.ref.empty()) {
-          oss << " GIT_TAG \"" << ck.ref << "\"";
-        } else {
-          oss << " GIT_TAG main";
-        }
-        oss << " GIT_SHALLOW TRUE)\n";
-        oss << "    FetchContent_MakeAvailable(reflet_custom_" << slug << ")\n";
-        oss << "  endif()\n";
+        deferred_fetches.push_back(DeferredFetchKit{
+            .cmake_name = "reflet_custom_" + slug,
+            .target = target,
+            .repo = ck.repo,
+            .ref = ck.ref.empty() ? "main" : ck.ref,
+        });
       }
-      oss << "endif()\n";
       pushUniqueTarget(target);
     }
 
@@ -420,6 +421,14 @@ namespace reflet::cli {
     oss << "endif()\n\n";
 
     oss << "function(reflet_link_project_kits target_name)\n";
+    for (const auto& df : deferred_fetches) {
+      oss << "  if(NOT TARGET " << df.target << " AND NOT REFLET_OFFLINE)\n";
+      oss << "    include(FetchContent)\n";
+      oss << "    FetchContent_Declare(" << df.cmake_name << " GIT_REPOSITORY \"" << df.repo << "\" GIT_TAG \""
+          << df.ref << "\" GIT_SHALLOW TRUE)\n";
+      oss << "    FetchContent_MakeAvailable(" << df.cmake_name << ")\n";
+      oss << "  endif()\n";
+    }
     for (const auto& t : link_targets) {
       oss << "  if(TARGET " << t << ")\n";
       oss << "    target_link_libraries(${target_name} INTERFACE " << t << ")\n";
