@@ -611,7 +611,8 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
     ys: FloatArray,
     pressures: FloatArray,
     count: Int,
-    eventTimeMs: Long
+    eventTimeNs: Long,
+    isHistorical: Boolean
   ): Boolean
   private external fun nativeKey(handle: Long, action: Int, keyCode: Int, unicodeChar: Int, metaState: Int): Boolean
   private external fun nativeImeEvent(
@@ -1314,26 +1315,26 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
     val ys = touchYs
     val pressures = touchPressures
     val useNanos = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
-    val currentNs = if (useNanos) event.eventTimeNanos else 0L
-    val currentMs = if (useNanos) (currentNs / 1_000_000L) else event.eventTime
+    val currentMs = event.eventTime
+    val currentNs = if (useNanos) event.eventTimeNanos else (currentMs * 1_000_000L)
     var handled = false
     if (actionMasked == MotionEvent.ACTION_MOVE && event.historySize > 0) {
       for (h in 0 until event.historySize) {
-        val sampleMs: Long
+        val sampleNs: Long
         if (useNanos) {
           val histNs = event.getHistoricalEventTimeNanos(h)
           if (histNs <= lastTouchTimeNs || histNs > currentNs) {
             continue
           }
           lastTouchTimeNs = histNs
-          sampleMs = histNs / 1_000_000L
+          sampleNs = histNs
         } else {
           val histMs = event.getHistoricalEventTime(h)
           if (histMs < lastTouchTimeMs || histMs > currentMs) {
             continue
           }
           lastTouchTimeMs = histMs
-          sampleMs = histMs
+          sampleNs = histMs * 1_000_000L
         }
         for (i in 0 until count) {
           ids[i] = event.getPointerId(i)
@@ -1341,7 +1342,7 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
           ys[i] = event.getHistoricalY(i, h)
           pressures[i] = event.getHistoricalPressure(i, h)
         }
-        handled = nativeTouch(nativeHandle, event.action, ids, xs, ys, pressures, count, sampleMs) || handled
+        handled = nativeTouch(nativeHandle, event.action, ids, xs, ys, pressures, count, sampleNs, true) || handled
       }
     }
     if (useNanos) {
@@ -1357,7 +1358,7 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
       ys[i] = event.getY(i)
       pressures[i] = event.getPressure(i)
     }
-    handled = nativeTouch(nativeHandle, event.action, ids, xs, ys, pressures, count, currentMs) || handled
+    handled = nativeTouch(nativeHandle, event.action, ids, xs, ys, pressures, count, currentNs, false) || handled
     return handled || super.onTouchEvent(event)
   }
 
