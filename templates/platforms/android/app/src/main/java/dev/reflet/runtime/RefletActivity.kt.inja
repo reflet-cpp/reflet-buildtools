@@ -572,8 +572,15 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
   private val touchXs = FloatArray(10)
   private val touchYs = FloatArray(10)
   private val touchPressures = FloatArray(10)
-  private var lastTouchTimeNs: Long = -1L
-  private var lastTouchTimeMs: Long = -1L
+  private var lastHistoricalTimeNs: Long = -1L
+  private var lastHistoricalTimeMs: Long = -1L
+  private var lastCurrentTimeNs: Long = -1L
+  private var lastCurrentTimeMs: Long = -1L
+  private var lastHistPosX: Float = 0f
+  private var lastHistPosY: Float = 0f
+  private var prevHistPosX: Float = 0f
+  private var prevHistPosY: Float = 0f
+  private var histSampleCount: Int = 0
 
   // Opt-in PiP configuration (API 31+ auto-enter & seamless resize).
   private var pipAutoEnterEnabled: Boolean = false
@@ -1307,8 +1314,11 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
       return true
     }
     if (actionMasked == MotionEvent.ACTION_DOWN) {
-      lastTouchTimeNs = -1L
-      lastTouchTimeMs = -1L
+      lastHistoricalTimeNs = -1L
+      lastHistoricalTimeMs = -1L
+      lastCurrentTimeNs = -1L
+      lastCurrentTimeMs = -1L
+      histSampleCount = 0
     }
     val ids = touchIds
     val xs = touchXs
@@ -1323,17 +1333,17 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
         val sampleNs: Long
         if (useNanos) {
           val histNs = event.getHistoricalEventTimeNanos(h)
-          if (histNs <= lastTouchTimeNs || histNs > currentNs) {
+          if (histNs <= lastHistoricalTimeNs || histNs > currentNs) {
             continue
           }
-          lastTouchTimeNs = histNs
+          lastHistoricalTimeNs = histNs
           sampleNs = histNs
         } else {
           val histMs = event.getHistoricalEventTime(h)
-          if (histMs < lastTouchTimeMs || histMs > currentMs) {
+          if (histMs < lastHistoricalTimeMs || histMs > currentMs) {
             continue
           }
-          lastTouchTimeMs = histMs
+          lastHistoricalTimeMs = histMs
           sampleNs = histMs * 1_000_000L
         }
         for (i in 0 until count) {
@@ -1342,23 +1352,44 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
           ys[i] = event.getHistoricalY(i, h)
           pressures[i] = event.getHistoricalPressure(i, h)
         }
+        if (count > 0) {
+          prevHistPosX = lastHistPosX
+          prevHistPosY = lastHistPosY
+          lastHistPosX = xs[0]
+          lastHistPosY = ys[0]
+          histSampleCount++
+        }
         handled = nativeTouch(nativeHandle, event.action, ids, xs, ys, pressures, count, sampleNs, true) || handled
       }
     }
+    val skipResampledCurrent =
+      actionMasked == MotionEvent.ACTION_MOVE &&
+        event.historySize > 0 &&
+        if (useNanos) {
+          val dtNs = currentNs - lastHistoricalTimeNs
+          currentNs < lastHistoricalTimeNs ||
+            (dtNs < 1_500_000L && histSampleCount >= 2 &&
+              ((lastHistPosX - prevHistPosX) * (event.getX(0) - lastHistPosX) < 0f ||
+                (lastHistPosY - prevHistPosY) * (event.getY(0) - lastHistPosY) < 0f))
+        } else {
+          currentMs < lastHistoricalTimeMs
+        }
     if (useNanos) {
-      if (currentNs > lastTouchTimeNs) {
-        lastTouchTimeNs = currentNs
+      if (currentNs > lastCurrentTimeNs) {
+        lastCurrentTimeNs = currentNs
       }
-    } else if (currentMs > lastTouchTimeMs) {
-      lastTouchTimeMs = currentMs
+    } else if (currentMs > lastCurrentTimeMs) {
+      lastCurrentTimeMs = currentMs
     }
-    for (i in 0 until count) {
-      ids[i] = event.getPointerId(i)
-      xs[i] = event.getX(i)
-      ys[i] = event.getY(i)
-      pressures[i] = event.getPressure(i)
+    if (!skipResampledCurrent) {
+      for (i in 0 until count) {
+        ids[i] = event.getPointerId(i)
+        xs[i] = event.getX(i)
+        ys[i] = event.getY(i)
+        pressures[i] = event.getPressure(i)
+      }
+      handled = nativeTouch(nativeHandle, event.action, ids, xs, ys, pressures, count, currentNs, false) || handled
     }
-    handled = nativeTouch(nativeHandle, event.action, ids, xs, ys, pressures, count, currentNs, false) || handled
     return handled || super.onTouchEvent(event)
   }
 
