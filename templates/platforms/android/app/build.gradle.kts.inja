@@ -29,7 +29,7 @@ android {
     // <<< reflet:managed:app_identity <<<
     externalNativeBuild {
       cmake {
-        arguments += listOf("-DANDROID_STL=c++_shared")
+        arguments += listOf("-DANDROID_STL=c++_static")
       }
     }
   }
@@ -59,6 +59,11 @@ android {
       if (releaseSign.storeFile != null) {
         signingConfig = releaseSign
       }
+      externalNativeBuild {
+        cmake {
+          arguments += listOf("-DREFLET_ENABLE_THINLTO=ON")
+        }
+      }
     }
   }
   // <<< reflet:managed:signing <<<
@@ -77,6 +82,17 @@ android {
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_17
     targetCompatibility = JavaVersion.VERSION_17
+  }
+
+  packaging {
+    resources {
+      excludes += listOf(
+        "kotlin/**/*.kotlin_builtins",
+        "META-INF/*.version",
+        "META-INF/version-control-info.textproto",
+        "DebugProbesKt.bin"
+      )
+    }
   }
 {% if not agp_builtin_kotlin %}
   kotlinOptions {

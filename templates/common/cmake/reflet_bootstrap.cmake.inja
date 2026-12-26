@@ -100,9 +100,25 @@ else()
   )
 endif()
 
+if(NOT REFLET_ENABLE_EXCEPTIONS)
+  target_compile_options({{ cmake_target }} PRIVATE
+    $<$<COMPILE_LANGUAGE:CXX>:$<IF:$<CXX_COMPILER_ID:MSVC>,/EHs-c-,-fno-exceptions>>)
+  if(NOT MSVC)
+    target_compile_options({{ cmake_target }} PRIVATE
+      $<$<NOT:$<CONFIG:Debug>>:-fno-asynchronous-unwind-tables>
+      $<$<NOT:$<CONFIG:Debug>>:-fno-unwind-tables>)
+  endif()
+endif()
 if(NOT REFLET_ENABLE_RTTI)
   target_compile_options({{ cmake_target }} PRIVATE
     $<$<COMPILE_LANGUAGE:CXX>:$<IF:$<CXX_COMPILER_ID:MSVC>,/GR-,-fno-rtti>>)
+endif()
+if(NOT MSVC)
+  target_compile_options({{ cmake_target }} PRIVATE
+    -fvisibility=hidden
+    $<$<COMPILE_LANGUAGE:CXX>:-fvisibility-inlines-hidden>
+    -ffunction-sections
+    -fdata-sections)
 endif()
 
 target_compile_definitions({{ cmake_target }} PRIVATE
