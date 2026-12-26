@@ -972,6 +972,12 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
     if (count <= 0) {
       return false
     }
+    val actionMasked = event.actionMasked
+    if ((actionMasked == MotionEvent.ACTION_POINTER_DOWN || actionMasked == MotionEvent.ACTION_POINTER_UP) &&
+      event.actionIndex >= count
+    ) {
+      return true
+    }
     val ids = IntArray(count)
     val xs = FloatArray(count)
     val ys = FloatArray(count)
