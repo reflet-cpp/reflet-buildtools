@@ -51,6 +51,7 @@ android {
     getByName("release") {
       isMinifyEnabled = true
       isShrinkResources = true
+      vcsInfo { include = false }
       proguardFiles(
         getDefaultProguardFile("proguard-android-optimize.txt"),
         "proguard-rules.pro"
@@ -103,4 +104,12 @@ android {
 
 dependencies {
   implementation("dev.reflet:reflet-android:{{ reflet_version }}")
+}
+
+// Sync R8 keep rules with surviving REFLET_JNI_KEEP markers in the linked native libraries.
+val refletRoot = rootProject.file("{{ reflet_android_runtime_dir }}").toPath().normalize().toFile()
+  .parentFile?.parentFile?.parentFile?.parentFile
+val syncScript = refletRoot?.resolve("reflet_platform/backends/android/runtime/reflet-jni-r8-sync.gradle.kts")
+if (syncScript != null && syncScript.exists()) {
+  apply(from = syncScript)
 }
