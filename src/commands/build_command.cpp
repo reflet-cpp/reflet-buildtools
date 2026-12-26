@@ -100,6 +100,11 @@ namespace reflet::cli {
         std::fprintf(stderr, "ERROR: %s\n", icon_err.c_str());
         return 1;
       }
+      std::string kit_asset_err;
+      if (!syncKitAssetsFromToml(ctx, toml_path, kit_asset_err)) {
+        std::fprintf(stderr, "ERROR: %s\n", kit_asset_err.c_str());
+        return 1;
+      }
       const fs::path out_cfg = toml_path.parent_path() / "reflet.config.cmake";
       std::string err;
       if (!syncConfigFile(toml_path, out_cfg, err)) {
@@ -150,6 +155,13 @@ namespace reflet::cli {
       sopts.ranges = ranges;
       sopts.extra_icons = extra_icons_csv;
       sopts.emit_header = "assets/stripped/reflet_used_icons.h";
+      if (sopts.icons_font.empty()) {
+        const fs::path cached_rounded =
+            cacheDir() / "reflet" / "kits" / "material" / "assets" / "MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf";
+        if (fs::is_regular_file(cached_rounded, ec) && !ec) {
+          sopts.icons_font = pathToUtf8(cached_rounded);
+        }
+      }
       const int rc = runAssetsStripCommand(ctx, sopts);
       if (rc != 0) {
         return rc;

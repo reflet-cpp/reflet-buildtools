@@ -1,5 +1,6 @@
 #include "commands/doctor_command.h"
 
+#include "commands/config_command.h"
 #include "github/auth.h"
 #include "github/toolchain_versions.h"
 #include "platform/paths.h"
@@ -603,6 +604,56 @@ namespace reflet::cli {
         } else {
           out.push_back(
               {g, "GitHub auth", CheckStatus::Warn, "unauthenticated (public rate limits apply)", {}, auth.hint});
+        }
+      }
+
+      // 7. Project Kit Assets (when running inside a Reflet project with reflet.toml)
+      {
+        std::error_code tec;
+        const fs::path toml_path("reflet.toml");
+        if (fs::is_regular_file(toml_path, tec) && !tec) {
+          toml::table doc;
+          std::string terr;
+          if (loadTomlFile(toml_path, doc, terr)) {
+            bool material_enabled = false;
+            if (const auto* arr = doc.at_path("kits.enabled").as_array()) {
+              for (const auto& elem : *arr) {
+                if (auto s = elem.value<std::string>()) {
+                  if (toLowerAscii(*s) == "material") {
+                    material_enabled = true;
+                    break;
+                  }
+                }
+              }
+            }
+            if (material_enabled) {
+              const std::string g = "Project Kit Assets";
+              std::string style = doc.at_path("material.icons_style").value_or(std::string("Rounded"));
+              const std::string sl = toLowerAscii(style);
+              style = (sl == "outlined") ? "Outlined" : ((sl == "sharp") ? "Sharp" : "Rounded");
+              const fs::path dst_ttf = fs::path("assets") / "fonts" / ("MaterialSymbols" + style + ".ttf");
+              const fs::path cache_ttf = cacheDir() / "reflet" / "kits" / "material" / "assets" /
+                                         ("MaterialSymbols" + style + "[FILL,GRAD,opsz,wght].ttf");
+              if (fs::is_regular_file(dst_ttf, tec) && !tec) {
+                out.push_back(
+                    {g, "Material Symbols (" + style + ")", CheckStatus::Ok, "synced", {pathToUtf8(dst_ttf)}, ""});
+              } else if (fs::is_regular_file(cache_ttf, tec) && !tec) {
+                out.push_back({g,
+                               "Material Symbols (" + style + ")",
+                               CheckStatus::Warn,
+                               "cached, not yet synced into project",
+                               {pathToUtf8(cache_ttf)},
+                               "Run `reflet build` to auto-subset into assets/fonts/."});
+              } else {
+                out.push_back({g,
+                               "Material Symbols (" + style + ")",
+                               CheckStatus::Warn,
+                               "not downloaded yet",
+                               {},
+                               "Run `reflet build` (or `reflet assets fetch --kit material --track icons`)."});
+              }
+            }
+          }
         }
       }
 

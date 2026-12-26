@@ -693,7 +693,7 @@ namespace reflet::cli {
             continue;
           }
           const std::string url = "https://raw.githubusercontent.com/" + repo + "/" + sha + "/" + rel;
-          std::vector<std::string> cmd = {pathToUtf8(*curl), "-fsSL", "--retry", "2", "-o", pathToUtf8(dst)};
+          std::vector<std::string> cmd = {pathToUtf8(*curl), "-fsSLg", "--retry", "2", "-o", pathToUtf8(dst)};
           if (auth.authenticated()) {
             cmd.push_back("-H");
             cmd.push_back("Authorization: Bearer " + auth.token);

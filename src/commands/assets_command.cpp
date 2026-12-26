@@ -3,6 +3,7 @@
 #include "assets/icon_generator.h"
 #include "assets/icon_scanner.h"
 #include "assets/subsetter.h"
+#include "base/hex.h"
 #include "commands/config_command.h"
 #include "commands/platform_scaffold.h"
 #include "github/registry.h"
@@ -11,7 +12,10 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <fpak/hash.hpp>
+#include <nlohmann/json.hpp>
 #include <set>
+#include <span>
 #include <system_error>
 
 namespace reflet::cli {
@@ -250,6 +254,176 @@ namespace reflet::cli {
       }
     }
     return 0;
+  }
+
+  bool syncKitAssetsFromToml(const CliContext& ctx, const std::filesystem::path& toml_path, std::string& err_out) {
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    if (!fs::is_regular_file(toml_path, ec) || ec) {
+      return true;
+    }
+
+    toml::table doc;
+    if (!loadTomlFile(toml_path, doc, err_out)) {
+      return false;
+    }
+
+    bool material_enabled = false;
+    if (const auto* arr = doc.at_path("kits.enabled").as_array()) {
+      for (const auto& elem : *arr) {
+        if (auto s = elem.value<std::string>()) {
+          if (toLowerAscii(*s) == "material") {
+            material_enabled = true;
+            break;
+          }
+        }
+      }
+    }
+    if (!material_enabled) {
+      return true;
+    }
+
+    std::string style = doc.at_path("material.icons_style").value_or(std::string("Rounded"));
+    const std::string style_lower = toLowerAscii(style);
+    if (style_lower == "outlined") {
+      style = "Outlined";
+    } else if (style_lower == "sharp") {
+      style = "Sharp";
+    } else {
+      style = "Rounded";
+    }
+    const bool strip_unused = doc.at_path("engine.strip_unused").value_or(true);
+
+    const fs::path base_cache = cacheDir();
+    if (base_cache.empty()) {
+      err_out = "Unable to resolve cache directory for kit symbol fonts.";
+      return false;
+    }
+    const fs::path cache_assets_dir = base_cache / "reflet" / "kits" / "material" / "assets";
+    const std::string base_name = "MaterialSymbols" + style + "[FILL,GRAD,opsz,wght]";
+    const fs::path cached_ttf = cache_assets_dir / (base_name + ".ttf");
+    const fs::path cached_cp = cache_assets_dir / (base_name + ".codepoints");
+
+    if (!fs::is_regular_file(cached_ttf, ec) || ec || !fs::is_regular_file(cached_cp, ec) || ec) {
+      std::printf("Downloading official Material Symbols (%s) into cache...\n", style.c_str());
+      if (upstreamFetchAssets(ctx, "material", cache_assets_dir, "icons", false, false) != 0) {
+        err_out =
+            "Failed to automatically download Material Symbols assets. Check network or run `reflet assets fetch "
+            "--kit material --track icons`.";
+        return false;
+      }
+    }
+
+    const fs::path proj_dir = toml_path.parent_path().empty() ? fs::path(".") : toml_path.parent_path();
+    const fs::path dst_dir = proj_dir / "assets" / "fonts";
+    const fs::path dst_ttf = dst_dir / ("MaterialSymbols" + style + ".ttf");
+
+    std::string uni_csv;
+    std::set<uint32_t> cps;
+    std::size_t scanned_count = 0u;
+    if (strip_unused) {
+      IconTables tables;
+      fs::path header_path;
+      const auto mat = resolveKitSource(ctx, "material");
+      if (mat) {
+        header_path = mat->kit_dir / "icons" / "material_icons.h";
+      }
+      loadMaterialIconTables(header_path, cached_cp, tables);
+
+      std::vector<std::string> scan_dirs;
+      if (const auto* arr = doc.at_path("assets.strip.scan_dirs").as_array()) {
+        for (const auto& elem : *arr) {
+          if (auto s = elem.value<std::string>()) {
+            const fs::path p(*s);
+            scan_dirs.push_back(pathToUtf8(p.is_absolute() ? p : (proj_dir / p)));
+          }
+        }
+      }
+      if (scan_dirs.empty()) {
+        const fs::path src_dir = proj_dir / "src";
+        if (fs::is_directory(src_dir, ec) && !ec) {
+          scan_dirs.push_back(pathToUtf8(src_dir));
+        }
+      }
+      if (mat && fs::is_directory(mat->kit_dir, ec) && !ec) {
+        scan_dirs.push_back(pathToUtf8(mat->kit_dir));
+      }
+
+      std::string extra_csv;
+      if (const auto* ex = doc.at_path("assets.strip.extra_icons").as_array()) {
+        for (const auto& elem : *ex) {
+          if (auto s = elem.value<std::string>()) {
+            if (!extra_csv.empty()) {
+              extra_csv.push_back(',');
+            }
+            extra_csv += *s;
+          }
+        }
+      }
+
+      const IconScanResult scan = scanPathsForIcons(scan_dirs, tables, extra_csv);
+      scanned_count = scan.used.size();
+      for (const auto& [_, cp] : scan.used) {
+        cps.insert(cp);
+      }
+      for (const uint32_t cp : cps) {
+        if (!uni_csv.empty()) {
+          uni_csv.push_back(',');
+        }
+        char buf[16];
+        std::snprintf(buf, sizeof(buf), "%04X", static_cast<unsigned>(cp));
+        uni_csv += buf;
+      }
+    }
+
+    const auto src_size = fs::file_size(cached_ttf, ec);
+    const std::string digest_input =
+        style + "|" + (strip_unused ? "strip" : "full") + "|" + std::to_string(src_size) + "|" + uni_csv;
+    const std::string digest_hex = toHex(fpak::Sha256::hash(
+        std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(digest_input.data()), digest_input.size())));
+
+    const fs::path cache_file = proj_dir / ".reflet" / "kit-assets-cache.json";
+    if (fs::is_regular_file(dst_ttf, ec) && !ec) {
+      if (const auto prev = readAllText(cache_file)) {
+        const auto j = nlohmann::json::parse(*prev, nullptr, false);
+        if (j.is_object() && j.value("digest", "") == digest_hex) {
+          return true;
+        }
+      }
+    }
+
+    fs::create_directories(dst_dir, ec);
+    if (!strip_unused || cps.empty()) {
+      fs::copy_file(cached_ttf, dst_ttf, fs::copy_options::overwrite_existing, ec);
+      if (ec) {
+        err_out = "Failed to copy Material Symbols font: " + ec.message();
+        return false;
+      }
+      std::printf("  [kit-assets] copied %s -> %s\n", pathToUtf8(cached_ttf.filename()).c_str(),
+                  pathToUtf8(dst_ttf).c_str());
+    } else {
+      const SubsetterTool tool = findFontSubsetter(ctx);
+      if (!tool.valid()) {
+        printMissingSubsetterError();
+        err_out = "hb-subset or pyftsubset is required when [engine].strip_unused = true.";
+        return false;
+      }
+      if (!runFontSubsetter(tool, cached_ttf, dst_ttf, uni_csv, "")) {
+        err_out = "Failed to subset Material Symbols font.";
+        return false;
+      }
+      std::printf("  [kit-assets] auto-subsetted %zu MaterialIcon glyph(s) using %s\n", scanned_count,
+                  tool.kind.c_str());
+      printSubsetSizeDelta("material-icons", cached_ttf, dst_ttf);
+    }
+
+    fs::create_directories(cache_file.parent_path(), ec);
+    const nlohmann::json out_j = {
+        {"digest", digest_hex},          {"style", style}, {"strip_unused", strip_unused}, {"glyph_count", cps.size()},
+        {"output", pathToUtf8(dst_ttf)},
+    };
+    static_cast<void>(writeAllText(cache_file, out_j.dump(2) + "\n"));
+    return true;
   }
 
 }  // namespace reflet::cli

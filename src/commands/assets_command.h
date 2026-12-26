@@ -6,6 +6,7 @@
 #include "base/cli_context.h"
 #include "commands/pack_command.h"
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -46,5 +47,10 @@ namespace reflet::cli {
   [[nodiscard]] int runAssetsPackCommand(const std::string& in_dir, const std::string& kind, PackOptions pack_opts);
   [[nodiscard]] int runAssetsCleanCommand(const CliContext& ctx, const std::string& dir);
   [[nodiscard]] int runAssetsIconsCommand(const CliContext& ctx, const AssetsIconsOptions& opts);
+
+  /// @brief Automatically downloads (into cache) and subsets kit symbol fonts declared in `reflet.toml`.
+  [[nodiscard]] bool syncKitAssetsFromToml(const CliContext& ctx,
+                                           const std::filesystem::path& toml_path,
+                                           std::string& err_out);
 
 }  // namespace reflet::cli

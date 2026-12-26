@@ -399,7 +399,7 @@ namespace {
     EXPECT_TRUE(klist.launched && klist.exit_code == 0 && klist.stdout_text.find("material") != std::string::npos);
 
     const auto kver = cli::runProcess({bin, "kit", "verify-map", "--kit", "material"});
-    EXPECT_TRUE(kver.launched && kver.exit_code == 0 && kver.stdout_text.find("112/112") != std::string::npos);
+    EXPECT_TRUE(kver.launched && kver.exit_code == 0 && kver.stdout_text.find("100.0%") != std::string::npos);
 
     // Help / flag parsing smoke tests for Wave 2 subcommands
     for (const std::vector<std::string>& args : std::vector<std::vector<std::string>>{

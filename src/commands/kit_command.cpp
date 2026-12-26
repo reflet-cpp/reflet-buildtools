@@ -1,5 +1,6 @@
 #include "commands/kit_command.h"
 
+#include "commands/assets_command.h"
 #include "commands/config_command.h"
 #include "github/kit_manifest.h"
 #include "github/registry.h"
@@ -305,6 +306,11 @@ namespace reflet::cli {
     if (!syncProjectFiles(ctx, toml_path, err)) {
       std::fprintf(stderr, "ERROR: %s\n", err.c_str());
       return 1;
+    }
+    if (toLowerAscii(target_kit) == "material") {
+      if (!syncKitAssetsFromToml(ctx, toml_path, err)) {
+        std::fprintf(stderr, "WARNING: Kit added, but automatic symbol font sync failed: %s\n", err.c_str());
+      }
     }
     if (source == "submodule") {
       KitRegistry reg;
