@@ -4,6 +4,7 @@
 {% for perm in android_permissions %}
   <uses-permission android:name="{{ perm }}" />
 {% endfor %}
+  <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
 {% if ota %}
   <uses-permission android:name="android.permission.INTERNET" />
 {% endif %}

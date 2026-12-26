@@ -9,6 +9,7 @@ import android.app.PendingIntent
 import android.app.Person
 import android.app.PictureInPictureParams
 import android.app.RemoteInput
+import android.app.UiModeManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -28,7 +29,10 @@ import android.os.Looper
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
+import android.util.Rational
 import android.view.Choreographer
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.Surface
@@ -36,7 +40,10 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.WindowInsets
+import android.view.WindowInsetsAnimation
 import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityManager
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.ExtractedText
@@ -44,6 +51,8 @@ import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.TextAttribute
+import android.window.BackEvent
+import android.window.OnBackAnimationCallback
 import android.window.OnBackInvokedCallback
 import android.window.OnBackInvokedDispatcher
 
@@ -554,6 +563,25 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
   private var frameScheduled: Boolean = false
   private var density: Float = 1.0f
   private var backCallback: Any? = null
+  private val mainLooper: Looper = Looper.getMainLooper()
+  private val mainHandler: Handler = Handler(mainLooper)
+  private val scheduleFrameRunnable: Runnable = Runnable { scheduleFrameOnMainThread() }
+
+  // Reusable 10-element pointer buffers to avoid per-touch allocations on the hot path.
+  private val touchIds = IntArray(10)
+  private val touchXs = FloatArray(10)
+  private val touchYs = FloatArray(10)
+  private val touchPressures = FloatArray(10)
+  private var lastTouchTimeNs: Long = -1L
+  private var lastTouchTimeMs: Long = -1L
+
+  // Opt-in PiP configuration (API 31+ auto-enter & seamless resize).
+  private var pipAutoEnterEnabled: Boolean = false
+  private var pipAspectRatio: Rational? = null
+
+  // Accessibility listeners for live screen-reader toggle updates.
+  private var a11yTouchListener: AccessibilityManager.TouchExplorationStateChangeListener? = null
+  private var a11yStateListener: AccessibilityManager.AccessibilityStateChangeListener? = null
 
   private external fun nativeCreate(
     density: Float,
@@ -604,8 +632,25 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
     actionCode: Int
   ): Boolean
   private external fun nativeThemeChanged(handle: Long, darkMode: Boolean, accentArgb: Int, dynamicSupported: Boolean)
+  private external fun nativeThemePaletteChanged(
+    handle: Long,
+    darkMode: Boolean,
+    palette5: IntArray,
+    dynamicSupported: Boolean
+  )
+  private external fun nativeAccessibilityPreferencesChanged(
+    handle: Long,
+    fontScale: Float,
+    contrast: Float,
+    reducedMotion: Boolean,
+    reducedBlur: Boolean,
+    screenReaderActive: Boolean,
+    posture: Int
+  )
   private external fun nativeTrimMemory(handle: Long, level: Int)
   private external fun nativeBackPressed(handle: Long): Boolean
+  private external fun nativeBackProgress(handle: Long, progress: Float, touchXDp: Float, touchYDp: Float, swipeEdge: Int)
+  private external fun nativeBackCancelled(handle: Long)
   private external fun nativeSaveState(handle: Long): String
   private external fun nativeDeepLink(handle: Long, uri: String)
   private external fun nativePermissionResult(handle: Long, permission: String, granted: Boolean)
@@ -639,6 +684,110 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
       }
     }
     return Color.parseColor("#0286FF")
+  }
+
+  private fun resolveDynamicPalette(): IntArray {
+    val fallbackAccent = Color.parseColor("#0286FF")
+    val fallbackNeutral = Color.parseColor("#757575")
+    val fallbackNeutralVariant = Color.parseColor("#607D8B")
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      return intArrayOf(
+        try { resources.getColor(android.R.color.system_accent1_500, theme) } catch (_: Exception) { fallbackAccent },
+        try { resources.getColor(android.R.color.system_accent2_500, theme) } catch (_: Exception) { fallbackAccent },
+        try { resources.getColor(android.R.color.system_accent3_500, theme) } catch (_: Exception) { fallbackAccent },
+        try { resources.getColor(android.R.color.system_neutral1_500, theme) } catch (_: Exception) { fallbackNeutral },
+        try { resources.getColor(android.R.color.system_neutral2_500, theme) } catch (_: Exception) { fallbackNeutralVariant }
+      )
+    }
+    return intArrayOf(fallbackAccent, fallbackAccent, fallbackAccent, fallbackNeutral, fallbackNeutralVariant)
+  }
+
+  private fun resolveContrast(): Float {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      return try {
+        val umm = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+        umm?.contrast ?: 0.0f
+      } catch (_: Exception) {
+        0.0f
+      }
+    }
+    return 0.0f
+  }
+
+  private fun resolveReducedMotion(): Boolean {
+    return try {
+      val animatorScale = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1.0f)
+      val transitionScale = Settings.Global.getFloat(contentResolver, Settings.Global.TRANSITION_ANIMATION_SCALE, 1.0f)
+      animatorScale == 0.0f || transitionScale == 0.0f
+    } catch (_: Exception) {
+      false
+    }
+  }
+
+  private fun resolveReducedBlur(): Boolean {
+    try {
+      if (Settings.Global.getInt(contentResolver, "disable_window_blurs", 0) != 0) {
+        return true
+      }
+    } catch (_: Exception) {
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      try {
+        val wm = getSystemService(Context.WINDOW_SERVICE) as? WindowManager
+        if (wm != null && !wm.isCrossWindowBlurEnabled) {
+          return true
+        }
+      } catch (_: Exception) {
+      }
+    }
+    if (Build.VERSION.SDK_INT >= 37) {
+      try {
+        val umm = getSystemService(Context.UI_MODE_SERVICE)
+        if (umm != null) {
+          val m = umm.javaClass.getMethod("isReducedBlurEnabled")
+          return (m.invoke(umm) as? Boolean) ?: false
+        }
+      } catch (_: Exception) {
+      }
+    }
+    return false
+  }
+
+  private fun resolveScreenReaderActive(): Boolean {
+    val am = getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager ?: return false
+    return am.isEnabled && am.isTouchExplorationEnabled
+  }
+
+  fun isScreenReaderActive(): Boolean = resolveScreenReaderActive()
+
+  private fun resolvePostureHint(config: Configuration = resources.configuration): Int {
+    // 0=unknown/flat, 1=tabletop/half-opened, 2=book, 3=compact, 4=expanded/desktop
+    return when {
+      config.smallestScreenWidthDp >= 840 -> 4
+      config.smallestScreenWidthDp >= 600 -> {
+        if (config.orientation == Configuration.ORIENTATION_LANDSCAPE) 2 else 1
+      }
+      else -> 3
+    }
+  }
+
+  private fun pushThemeAndPreferences(config: Configuration = resources.configuration) {
+    if (nativeHandle == 0L) {
+      return
+    }
+    val dark = isNightMode(config)
+    val dynamicSupported = isDynamicColorSupported()
+    val palette = resolveDynamicPalette()
+    nativeThemePaletteChanged(nativeHandle, dark, palette, dynamicSupported)
+    nativeAccessibilityPreferencesChanged(
+      nativeHandle,
+      config.fontScale.takeIf { it > 0f } ?: 1.0f,
+      resolveContrast(),
+      resolveReducedMotion(),
+      resolveReducedBlur(),
+      resolveScreenReaderActive(),
+      resolvePostureHint(config)
+    )
   }
 
   private fun isDynamicColorSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -688,11 +837,37 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
     )
 
     if (nativeHandle != 0L) {
+      pushThemeAndPreferences(resources.configuration)
       val route = intent?.getStringExtra(EXTRA_ROUTE) ?: ""
       val shortcutId = intent?.getStringExtra(EXTRA_SHORTCUT_ID) ?: ""
       nativeSetRoute(nativeHandle, route, shortcutId)
       dispatchNotificationIntent(intent)
       dispatchShortcutIntent(intent)
+    }
+
+    // True edge-to-edge configuration (API 29-36+).
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      window.setDecorFitsSystemWindows(false)
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      window.isNavigationBarContrastEnforced = false
+      window.isStatusBarContrastEnforced = false
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP && Build.VERSION.SDK_INT < 35) {
+      @Suppress("DEPRECATION")
+      window.statusBarColor = Color.TRANSPARENT
+      @Suppress("DEPRECATION")
+      window.navigationBarColor = Color.TRANSPARENT
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+      val attrs = window.attributes
+      attrs.layoutInDisplayCutoutMode =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+          WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        } else {
+          WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+      window.attributes = attrs
     }
 
     val view = RefletSurfaceView(
@@ -729,7 +904,56 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
       }
       insets
     }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+      view.setWindowInsetsAnimationCallback(
+        object : WindowInsetsAnimation.Callback(DISPATCH_MODE_STOP) {
+          override fun onProgress(
+            insets: WindowInsets,
+            runningAnimations: MutableList<WindowInsetsAnimation>
+          ): WindowInsets {
+            if (nativeHandle != 0L) {
+              var hasIme = false
+              for (i in 0 until runningAnimations.size) {
+                if ((runningAnimations[i].typeMask and WindowInsets.Type.ime()) != 0) {
+                  hasIme = true
+                  break
+                }
+              }
+              if (hasIme) {
+                val inv = 1.0f / density
+                val ime = insets.getInsets(WindowInsets.Type.ime())
+                nativeImeInsetsChanged(nativeHandle, ime.top * inv, ime.right * inv, ime.bottom * inv, ime.left * inv)
+              }
+            }
+            return insets
+          }
+
+          override fun onEnd(animation: WindowInsetsAnimation) {
+            if (nativeHandle != 0L && (animation.typeMask and WindowInsets.Type.ime()) != 0) {
+              val rootInsets = view.rootWindowInsets ?: return
+              val inv = 1.0f / density
+              val ime = rootInsets.getInsets(WindowInsets.Type.ime())
+              nativeImeInsetsChanged(nativeHandle, ime.top * inv, ime.right * inv, ime.bottom * inv, ime.left * inv)
+            }
+          }
+        }
+      )
+    }
     setContentView(view)
+
+    val am = getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+    if (am != null) {
+      val touchListener = AccessibilityManager.TouchExplorationStateChangeListener {
+        pushThemeAndPreferences(resources.configuration)
+      }
+      val stateListener = AccessibilityManager.AccessibilityStateChangeListener {
+        pushThemeAndPreferences(resources.configuration)
+      }
+      a11yTouchListener = touchListener
+      a11yStateListener = stateListener
+      am.addTouchExplorationStateChangeListener(touchListener)
+      am.addAccessibilityStateChangeListener(stateListener)
+    }
 
     intent?.dataString?.let { data ->
       if (nativeHandle != 0L && data.isNotEmpty()) {
@@ -737,7 +961,49 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
       }
     }
 
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+      val cb = object : OnBackAnimationCallback {
+        override fun onBackStarted(backEvent: BackEvent) {
+          if (nativeHandle != 0L) {
+            val inv = 1.0f / density
+            nativeBackProgress(
+              nativeHandle,
+              backEvent.progress,
+              backEvent.touchX * inv,
+              backEvent.touchY * inv,
+              backEvent.swipeEdge
+            )
+          }
+        }
+
+        override fun onBackProgressed(backEvent: BackEvent) {
+          if (nativeHandle != 0L) {
+            val inv = 1.0f / density
+            nativeBackProgress(
+              nativeHandle,
+              backEvent.progress,
+              backEvent.touchX * inv,
+              backEvent.touchY * inv,
+              backEvent.swipeEdge
+            )
+          }
+        }
+
+        override fun onBackCancelled() {
+          if (nativeHandle != 0L) {
+            nativeBackCancelled(nativeHandle)
+          }
+        }
+
+        override fun onBackInvoked() {
+          if (nativeHandle == 0L || !nativeBackPressed(nativeHandle)) {
+            finish()
+          }
+        }
+      }
+      backCallback = cb
+      onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       val cb = OnBackInvokedCallback {
         if (nativeHandle == 0L || !nativeBackPressed(nativeHandle)) {
           finish()
@@ -787,9 +1053,7 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
   override fun onConfigurationChanged(newConfig: Configuration) {
     super.onConfigurationChanged(newConfig)
     density = resources.displayMetrics.density.takeIf { it > 0f } ?: density
-    if (nativeHandle != 0L) {
-      nativeThemeChanged(nativeHandle, isNightMode(newConfig), resolveAccentArgb(), isDynamicColorSupported())
-    }
+    pushThemeAndPreferences(newConfig)
   }
 
   override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
@@ -859,6 +1123,13 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
   }
 
   override fun onDestroy() {
+    val am = getSystemService(Context.ACCESSIBILITY_SERVICE) as? AccessibilityManager
+    if (am != null) {
+      a11yTouchListener?.let { am.removeTouchExplorationStateChangeListener(it) }
+      a11yStateListener?.let { am.removeAccessibilityStateChangeListener(it) }
+    }
+    a11yTouchListener = null
+    a11yStateListener = null
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       val cb = backCallback as? OnBackInvokedCallback
       if (cb != null) {
@@ -922,20 +1193,41 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
     }
   }
 
+  private fun scheduleFrameOnMainThread() {
+    if (resumed && surfaceReady && nativeHandle != 0L && !frameScheduled) {
+      frameScheduled = true
+      Choreographer.getInstance().postFrameCallback(this)
+    }
+  }
+
   fun requestNextFrame() {
-    runOnUiThread {
-      if (resumed && surfaceReady && nativeHandle != 0L && !frameScheduled) {
-        frameScheduled = true
-        Choreographer.getInstance().postFrameCallback(this)
-      }
+    if (Looper.myLooper() === mainLooper) {
+      scheduleFrameOnMainThread()
+    } else {
+      mainHandler.post(scheduleFrameRunnable)
     }
   }
 
   fun setPreferredFrameRate(hz: Float) {
-    runOnUiThread {
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && surfaceReady) {
-        surfaceView?.holder?.surface?.setFrameRate(hz, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+    val apply = Runnable {
+      if (!surfaceReady) {
+        return@Runnable
       }
+      val surface = surfaceView?.holder?.surface ?: return@Runnable
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        surface.setFrameRate(
+          hz,
+          Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
+          Surface.CHANGE_FRAME_RATE_ONLY_IF_SEAMLESS
+        )
+      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        surface.setFrameRate(hz, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
+      }
+    }
+    if (Looper.myLooper() === mainLooper) {
+      apply.run()
+    } else {
+      mainHandler.post(apply)
     }
   }
 
@@ -952,10 +1244,45 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
     }
   }
 
+  open fun configurePipParams(
+    autoEnter: Boolean = pipAutoEnterEnabled,
+    aspectWidth: Int = 16,
+    aspectHeight: Int = 9,
+    seamlessResize: Boolean = true
+  ) {
+    pipAutoEnterEnabled = autoEnter
+    if (aspectWidth > 0 && aspectHeight > 0) {
+      pipAspectRatio = Rational(aspectWidth, aspectHeight)
+    }
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      try {
+        val builder = PictureInPictureParams.Builder()
+          .setAutoEnterEnabled(autoEnter)
+          .setSeamlessResizeEnabled(seamlessResize)
+        pipAspectRatio?.let { builder.setAspectRatio(it) }
+        setPictureInPictureParams(builder.build())
+      } catch (_: Exception) {
+      }
+    }
+  }
+
+  override fun onUserLeaveHint() {
+    super.onUserLeaveHint()
+    if (pipAutoEnterEnabled && Build.VERSION.SDK_INT in Build.VERSION_CODES.O until Build.VERSION_CODES.S) {
+      enterPipMode()
+    }
+  }
+
   fun enterPipMode(): Boolean {
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
       try {
-        enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+        val builder = PictureInPictureParams.Builder()
+        pipAspectRatio?.let { builder.setAspectRatio(it) }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+          builder.setAutoEnterEnabled(pipAutoEnterEnabled)
+          builder.setSeamlessResizeEnabled(true)
+        }
+        enterPictureInPictureMode(builder.build())
       } catch (_: Exception) {
         false
       }
@@ -978,30 +1305,51 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
     ) {
       return true
     }
-    val ids = IntArray(count)
-    val xs = FloatArray(count)
-    val ys = FloatArray(count)
-    val pressures = FloatArray(count)
+    if (actionMasked == MotionEvent.ACTION_DOWN) {
+      lastTouchTimeNs = -1L
+      lastTouchTimeMs = -1L
+    }
+    val ids = touchIds
+    val xs = touchXs
+    val ys = touchYs
+    val pressures = touchPressures
+    val useNanos = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+    val currentNs = if (useNanos) event.eventTimeNanos else 0L
+    val currentMs = if (useNanos) (currentNs / 1_000_000L) else event.eventTime
     var handled = false
-    if (event.actionMasked == MotionEvent.ACTION_MOVE && event.historySize > 0) {
+    if (actionMasked == MotionEvent.ACTION_MOVE && event.historySize > 0) {
       for (h in 0 until event.historySize) {
+        val sampleMs: Long
+        if (useNanos) {
+          val histNs = event.getHistoricalEventTimeNanos(h)
+          if (histNs <= lastTouchTimeNs || histNs > currentNs) {
+            continue
+          }
+          lastTouchTimeNs = histNs
+          sampleMs = histNs / 1_000_000L
+        } else {
+          val histMs = event.getHistoricalEventTime(h)
+          if (histMs < lastTouchTimeMs || histMs > currentMs) {
+            continue
+          }
+          lastTouchTimeMs = histMs
+          sampleMs = histMs
+        }
         for (i in 0 until count) {
           ids[i] = event.getPointerId(i)
           xs[i] = event.getHistoricalX(i, h)
           ys[i] = event.getHistoricalY(i, h)
           pressures[i] = event.getHistoricalPressure(i, h)
         }
-        handled = nativeTouch(
-          nativeHandle,
-          event.action,
-          ids,
-          xs,
-          ys,
-          pressures,
-          count,
-          event.getHistoricalEventTime(h)
-        ) || handled
+        handled = nativeTouch(nativeHandle, event.action, ids, xs, ys, pressures, count, sampleMs) || handled
       }
+    }
+    if (useNanos) {
+      if (currentNs > lastTouchTimeNs) {
+        lastTouchTimeNs = currentNs
+      }
+    } else if (currentMs > lastTouchTimeMs) {
+      lastTouchTimeMs = currentMs
     }
     for (i in 0 until count) {
       ids[i] = event.getPointerId(i)
@@ -1009,7 +1357,7 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
       ys[i] = event.getY(i)
       pressures[i] = event.getPressure(i)
     }
-    handled = nativeTouch(nativeHandle, event.action, ids, xs, ys, pressures, count, event.eventTime) || handled
+    handled = nativeTouch(nativeHandle, event.action, ids, xs, ys, pressures, count, currentMs) || handled
     return handled || super.onTouchEvent(event)
   }
 
@@ -1109,6 +1457,32 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
 
   fun triggerHaptic(style: Int): Boolean {
     return try {
+      // Matches reflet::HapticStyle enum values:
+      // 0=Light, 1=Medium, 2=Heavy, 3=Selection, 4=Success, 5=Warning, 6=Error,
+      // 7=SegmentTick, 8=SegmentFrequentTick, 9=ToggleOn, 10=ToggleOff,
+      // 11=Confirm, 12=Reject, 13=GestureStart, 14=GestureEnd, 15=LongPress,
+      // 16=ClockTick, 17=SpringSnap
+      val view = surfaceView
+      if (view != null && Looper.myLooper() === mainLooper) {
+        val feedbackConst = when (style) {
+          3, 16 -> HapticFeedbackConstants.CLOCK_TICK
+          4, 11 -> resolveHapticConstant("CONFIRM", HapticFeedbackConstants.CONTEXT_CLICK)
+          5, 6, 12 -> resolveHapticConstant("REJECT", HapticFeedbackConstants.LONG_PRESS)
+          7 -> resolveHapticConstant("SEGMENT_TICK", HapticFeedbackConstants.CLOCK_TICK)
+          8 -> resolveHapticConstant("SEGMENT_FREQUENT_TICK", HapticFeedbackConstants.CLOCK_TICK)
+          9 -> resolveHapticConstant("TOGGLE_ON", HapticFeedbackConstants.VIRTUAL_KEY)
+          10 -> resolveHapticConstant("TOGGLE_OFF", HapticFeedbackConstants.VIRTUAL_KEY)
+          13 -> resolveHapticConstant("GESTURE_START", HapticFeedbackConstants.VIRTUAL_KEY)
+          14 -> resolveHapticConstant("GESTURE_END", HapticFeedbackConstants.VIRTUAL_KEY)
+          15 -> HapticFeedbackConstants.LONG_PRESS
+          17 -> resolveHapticConstant("SEGMENT_TICK", HapticFeedbackConstants.CLOCK_TICK)
+          else -> -1
+        }
+        if (feedbackConst >= 0 && view.performHapticFeedback(feedbackConst)) {
+          return true
+        }
+      }
+
       val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
         vm?.defaultVibrator
@@ -1116,17 +1490,34 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
         @Suppress("DEPRECATION")
         getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
       } ?: return false
+
+      if (style == 17 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        if (vibrator.areAllPrimitivesSupported(
+            VibrationEffect.Composition.PRIMITIVE_QUICK_RISE,
+            VibrationEffect.Composition.PRIMITIVE_TICK
+          )
+        ) {
+          val comp = VibrationEffect.startComposition()
+            .addPrimitive(VibrationEffect.Composition.PRIMITIVE_QUICK_RISE, 0.5f)
+            .addPrimitive(VibrationEffect.Composition.PRIMITIVE_TICK, 0.8f, 18)
+            .compose()
+          vibrator.vibrate(comp)
+          return true
+        }
+      }
+
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         val effect = when (style) {
-          3 -> VibrationEffect.EFFECT_TICK
-          2, 6 -> VibrationEffect.EFFECT_HEAVY_CLICK
+          3, 7, 8, 16, 17 -> VibrationEffect.EFFECT_TICK
+          2, 6, 12, 15 -> VibrationEffect.EFFECT_HEAVY_CLICK
+          4, 5, 11 -> VibrationEffect.EFFECT_DOUBLE_CLICK
           else -> VibrationEffect.EFFECT_CLICK
         }
         vibrator.vibrate(VibrationEffect.createPredefined(effect))
       } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
         val ms = when (style) {
-          3 -> 10L
-          2, 6 -> 40L
+          3, 7, 8, 16, 17 -> 10L
+          2, 6, 12, 15 -> 40L
           else -> 20L
         }
         vibrator.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
@@ -1253,6 +1644,93 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
     return true
   }
 
+  private fun applyLiveUpdateStyle(
+    builder: Notification.Builder,
+    progress: Int,
+    maxProgress: Int,
+    indeterminate: Boolean,
+    shortCriticalText: String,
+    requestPromotedOngoing: Boolean
+  ) {
+    builder.setOngoing(true)
+    val clampedMax = maxProgress.coerceAtLeast(1)
+    val clampedProgress = progress.coerceIn(0, clampedMax)
+    if (Build.VERSION.SDK_INT >= 36) {
+      try {
+        val cls = builder.javaClass
+        if (requestPromotedOngoing) {
+          try {
+            val m = cls.getMethod("setRequestPromotedOngoing", java.lang.Boolean.TYPE)
+            m.invoke(builder, true)
+          } catch (_: Exception) {
+          }
+        }
+        if (shortCriticalText.isNotEmpty()) {
+          try {
+            val m = cls.getMethod("setShortCriticalText", CharSequence::class.java)
+            m.invoke(builder, shortCriticalText)
+          } catch (_: Exception) {
+          }
+        }
+        val styleCls = Class.forName("android.app.Notification\$ProgressStyle")
+        val styleObj = styleCls.getDeclaredConstructor().newInstance()
+        styleCls.getMethod("setProgress", Integer.TYPE).invoke(styleObj, clampedProgress)
+        try {
+          styleCls.getMethod("setProgressIndeterminate", java.lang.Boolean.TYPE).invoke(styleObj, indeterminate)
+        } catch (_: Exception) {
+        }
+        try {
+          val segCls = Class.forName("android.app.Notification\$ProgressStyle\$Segment")
+          val segObj = segCls.getDeclaredConstructor(Integer.TYPE).newInstance(clampedMax)
+          styleCls.getMethod("addProgressSegment", segCls).invoke(styleObj, segObj)
+        } catch (_: Exception) {
+        }
+        val setStyleMethod = cls.getMethod("setStyle", Notification.Style::class.java)
+        setStyleMethod.invoke(builder, styleObj)
+        return
+      } catch (_: Exception) {
+      }
+    }
+    builder.setProgress(clampedMax, clampedProgress, indeterminate)
+  }
+
+  fun showNotificationLive(
+    id: Int,
+    title: String,
+    body: String,
+    channelId: String,
+    subText: String,
+    bigText: String,
+    imagePath: String,
+    groupKey: String,
+    payload: String,
+    urgency: Int,
+    style: Int,
+    progress: Int,
+    maxProgress: Int,
+    indeterminate: Boolean,
+    onlyAlertOnce: Boolean,
+    ongoing: Boolean,
+    silent: Boolean,
+    autoCancel: Boolean,
+    isGroupSummary: Boolean,
+    badgeCount: Int,
+    scheduleDelayMs: Long,
+    actionIds: Array<String>,
+    actionLabels: Array<String>,
+    actionInlineReply: BooleanArray,
+    actionPlaceholders: Array<String>,
+    shortCriticalText: String,
+    requestPromotedOngoing: Boolean
+  ): Boolean {
+    return showNotificationImpl(
+      id, title, body, channelId, subText, bigText, imagePath, groupKey, payload, urgency, style, progress,
+      maxProgress, indeterminate, onlyAlertOnce, ongoing, silent, autoCancel, isGroupSummary, badgeCount,
+      scheduleDelayMs, actionIds, actionLabels, actionInlineReply, actionPlaceholders, shortCriticalText,
+      requestPromotedOngoing
+    )
+  }
+
   fun showNotificationRich(
     id: Int,
     title: String,
@@ -1279,6 +1757,42 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
     actionLabels: Array<String>,
     actionInlineReply: BooleanArray,
     actionPlaceholders: Array<String>
+  ): Boolean {
+    return showNotificationImpl(
+      id, title, body, channelId, subText, bigText, imagePath, groupKey, payload, urgency, style, progress,
+      maxProgress, indeterminate, onlyAlertOnce, ongoing, silent, autoCancel, isGroupSummary, badgeCount,
+      scheduleDelayMs, actionIds, actionLabels, actionInlineReply, actionPlaceholders, "", false
+    )
+  }
+
+  private fun showNotificationImpl(
+    id: Int,
+    title: String,
+    body: String,
+    channelId: String,
+    subText: String,
+    bigText: String,
+    imagePath: String,
+    groupKey: String,
+    payload: String,
+    urgency: Int,
+    style: Int,
+    progress: Int,
+    maxProgress: Int,
+    indeterminate: Boolean,
+    onlyAlertOnce: Boolean,
+    ongoing: Boolean,
+    silent: Boolean,
+    autoCancel: Boolean,
+    isGroupSummary: Boolean,
+    badgeCount: Int,
+    scheduleDelayMs: Long,
+    actionIds: Array<String>,
+    actionLabels: Array<String>,
+    actionInlineReply: BooleanArray,
+    actionPlaceholders: Array<String>,
+    shortCriticalText: String,
+    requestPromotedOngoing: Boolean
   ): Boolean {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
       checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -1375,10 +1889,17 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
         }
       }
       5 -> {
-        builder.setProgress(maxProgress, progress.coerceAtLeast(0), indeterminate)
+        if (requestPromotedOngoing) {
+          applyLiveUpdateStyle(builder, progress, maxProgress, indeterminate, shortCriticalText, true)
+        } else {
+          builder.setProgress(maxProgress, progress.coerceAtLeast(0), indeterminate)
+        }
       }
       6 -> {
         builder.setOngoing(true)
+      }
+      7 -> {
+        applyLiveUpdateStyle(builder, progress, maxProgress, indeterminate, shortCriticalText, true)
       }
     }
 
@@ -1431,7 +1952,7 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
 
     val notif = builder.build()
     if (scheduleDelayMs > 0L) {
-      Handler(Looper.getMainLooper()).postDelayed({
+      mainHandler.postDelayed({
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
           checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         ) {
@@ -1610,5 +2131,18 @@ open class RefletActivity : Activity(), SurfaceHolder.Callback2, Choreographer.F
     private const val EXTRA_NOTIF_PAYLOAD = "dev.reflet.extra.NOTIF_PAYLOAD"
     private const val EXTRA_NOTIF_DISMISSED = "dev.reflet.extra.NOTIF_DISMISSED"
     private const val EXTRA_REMOTE_REPLY_KEY = "dev.reflet.extra.REPLY_TEXT"
+
+    private val hapticConstCache = java.util.concurrent.ConcurrentHashMap<String, Int>()
+
+    private fun resolveHapticConstant(fieldName: String, fallback: Int): Int {
+      hapticConstCache[fieldName]?.let { return it }
+      val resolved = try {
+        HapticFeedbackConstants::class.java.getField(fieldName).getInt(null)
+      } catch (_: Exception) {
+        fallback
+      }
+      hapticConstCache.putIfAbsent(fieldName, resolved)
+      return resolved
+    }
   }
 }
