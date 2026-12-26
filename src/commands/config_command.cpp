@@ -1,5 +1,6 @@
 #include "commands/config_command.h"
 
+#include "assets/font_registry.h"
 #include "base/cli_context.h"
 #include "commands/create_command.h"
 #include "commands/platform_scaffold.h"
@@ -116,7 +117,30 @@ namespace reflet::cli {
       return out;
     }
 
-    std::string renderConfigCmake(const toml::table& doc, std::string_view source_name, std::string& err_out) {
+    bool dirHasFontFiles(const std::filesystem::path& dir) noexcept {
+      std::error_code ec;
+      if (!std::filesystem::is_directory(dir, ec) || ec) {
+        return false;
+      }
+      for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+        if (ec) {
+          break;
+        }
+        if (!entry.is_regular_file(ec) || ec) {
+          continue;
+        }
+        const std::string ext = toLowerAscii(pathToUtf8(entry.path().extension()));
+        if (ext == ".ttf" || ext == ".otf" || ext == ".woff2" || ext == ".woff" || ext == ".fmts") {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    std::string renderConfigCmake(const toml::table& doc,
+                                  const std::filesystem::path& project_dir,
+                                  std::string_view source_name,
+                                  std::string& err_out) {
       std::vector<std::pair<std::string, std::string>> entries;
 
       auto addScalar = [&](const char* cmake_key, toml::node_view<const toml::node> nv, bool upper = false) {
@@ -233,6 +257,27 @@ namespace reflet::cli {
         out += "  " + k + " " + v + "\n";
       }
       out += ")\n";
+
+      // Wire [fonts] section from reflet.toml.
+      const FontsConfig fonts_cfg = readFontsConfig(doc);
+      const std::string font_dir_rel = fonts_cfg.dir.empty() ? std::string(kDefaultFontDir) : fonts_cfg.dir;
+      const std::filesystem::path font_dir_abs =
+          std::filesystem::path(font_dir_rel).is_absolute() ? std::filesystem::path(font_dir_rel)
+                                                            : (project_dir / font_dir_rel);
+      const bool has_font_files = dirHasFontFiles(font_dir_abs);
+      if (has_font_files || !fonts_cfg.default_family.empty()) {
+        out += "\n# Font settings synced from [fonts] in ";
+        out += source_name;
+        out += "\n";
+        if (has_font_files) {
+          const std::string quoted_dir = cmakeQuote(pathToGenericUtf8(std::filesystem::path(font_dir_rel)));
+          out += "list(APPEND REFLET_EXTRA_FONT_DIRS " + quoted_dir + ")\n";
+        }
+        if (!fonts_cfg.default_family.empty()) {
+          out += "set(REFLET_DEFAULT_FONT_FAMILY \"" + replaceAll(fonts_cfg.default_family, "\"", "\\\"") +
+                 "\" CACHE STRING \"Default font family\")\n";
+        }
+      }
       return out;
     }
 
@@ -245,7 +290,9 @@ namespace reflet::cli {
     if (!loadTomlFile(toml_path, doc, err_out)) {
       return false;
     }
-    const std::string rendered = renderConfigCmake(doc, pathToUtf8(toml_path.filename()), err_out);
+    const std::filesystem::path project_dir =
+        toml_path.parent_path().empty() ? std::filesystem::path(".") : toml_path.parent_path();
+    const std::string rendered = renderConfigCmake(doc, project_dir, pathToUtf8(toml_path.filename()), err_out);
     if (!err_out.empty()) {
       return false;
     }

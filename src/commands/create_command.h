@@ -21,6 +21,7 @@ namespace reflet::cli {
     std::string kit_source{"local"};
     std::string assets_mode{"fpak"};
     bool strip_fonts{false};
+    bool no_default_font{false};
     bool traceql{false};
     bool ota{false};
     std::string reflet_path{};

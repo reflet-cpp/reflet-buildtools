@@ -1,4 +1,5 @@
 #include "assets/fmts_baker.h"
+#include "assets/font_registry.h"
 #include "assets/icon_generator.h"
 #include "assets/icon_scanner.h"
 #include "base/cli_context.h"
@@ -9,6 +10,7 @@
 #include "commands/dev_command.h"
 #include "commands/diff_command.h"
 #include "commands/doctor_command.h"
+#include "commands/font_command.h"
 #include "commands/kit_command.h"
 #include "commands/pack_command.h"
 #include "commands/package_command.h"
@@ -747,8 +749,13 @@ namespace {
     EXPECT_TRUE(fs::is_regular_file(multi / "android" / "app" / "src" / "main" / "AndroidManifest.xml"));
     EXPECT_TRUE(fs::is_regular_file(multi / "android" / "app" / "src" / "main" / "java" / "dev" / "reflet" /
                                     "multiapp" / "MainActivity.kt"));
-    EXPECT_TRUE(fs::is_regular_file(multi / "android" / "app" / "src" / "main" / "java" / "dev" / "reflet" / "runtime" /
-                                    "RefletActivity.kt"));
+    const auto multi_settings = cli::readAllText(multi / "android" / "settings.gradle.kts");
+    const auto multi_gradle = cli::readAllText(multi / "android" / "app" / "build.gradle.kts");
+    EXPECT_TRUE(multi_settings.has_value() && multi_settings->find("includeBuild(") != std::string::npos);
+    EXPECT_TRUE(multi_gradle.has_value() && multi_gradle->find("dev.reflet:reflet-android:") != std::string::npos &&
+                multi_gradle->find("isMinifyEnabled = true") != std::string::npos);
+    EXPECT_TRUE(!fs::exists(multi / "android" / "app" / "src" / "main" / "java" / "dev" / "reflet" / "runtime" /
+                            "RefletActivity.kt"));
     EXPECT_TRUE(!fs::exists(multi / "src" / "android_bridge.cpp"));
     EXPECT_TRUE(fs::is_regular_file(multi / "macos" / "Info.plist"));
     EXPECT_TRUE(fs::is_regular_file(multi / "windows" / "app.manifest"));
@@ -796,8 +803,10 @@ namespace {
     const std::string single_toml = cli::pathToUtf8(single / "reflet.toml");
     EXPECT_TRUE(cli::runPlatformAddCommand(ctx, "android", single_toml) == 0);
     EXPECT_TRUE(fs::is_regular_file(single / "android" / "settings.gradle.kts"));
-    EXPECT_TRUE(fs::is_regular_file(single / "android" / "app" / "src" / "main" / "java" / "dev" / "reflet" /
-                                    "runtime" / "RefletActivity.kt"));
+    const auto single_gradle = cli::readAllText(single / "android" / "app" / "build.gradle.kts");
+    EXPECT_TRUE(single_gradle.has_value() && single_gradle->find("dev.reflet:reflet-android:") != std::string::npos);
+    EXPECT_TRUE(!fs::exists(single / "android" / "app" / "src" / "main" / "java" / "dev" / "reflet" / "runtime" /
+                            "RefletActivity.kt"));
     EXPECT_TRUE(!fs::exists(single / "src" / "android_bridge.cpp"));
     EXPECT_TRUE(cli::runPlatformListCommand(single_toml) == 0);
 
@@ -1103,7 +1112,7 @@ namespace {
     const auto base_toml = cli::readAllText(toml_path);
     EXPECT_TRUE(base_toml.has_value());
     std::string ext_toml = *base_toml;
-    const std::string anchor = "abis = [\"arm64-v8a\"]";
+    const std::string anchor = "[android]";
     const std::size_t pos = ext_toml.find(anchor);
     EXPECT_TRUE(pos != std::string::npos);
     if (pos != std::string::npos) {
@@ -1175,31 +1184,13 @@ namespace {
     EXPECT_TRUE(sc_str.has_value() &&
                 sc_str->find("<string name=\"shortcut_new_doc_short\">New</string>") != std::string::npos);
 
-    const auto activity_kt =
-        cli::readAllText(proj / "android" / "app" / "src" / "main" / "java" / "dev" / "reflet" / "runtime" /
-                         "RefletActivity.kt");
-    EXPECT_TRUE(activity_kt.has_value() &&
-                activity_kt->find("nativeRenderFrame(handle: Long, frameTimeNanos: Long): Boolean") !=
-                    std::string::npos &&
-                activity_kt->find("fun requestNextFrame()") != std::string::npos &&
-                activity_kt->find("fun setPreferredFrameRate(hz: Float)") != std::string::npos &&
-                activity_kt->find("fun launchActivity(route: String): Boolean") != std::string::npos &&
-                activity_kt->find("fun enterPipMode(): Boolean") != std::string::npos &&
-                activity_kt->find("nativeOnPipChanged(handle: Long, inPip: Boolean)") != std::string::npos &&
-                activity_kt->find("fun showNotificationRich(") != std::string::npos &&
-                activity_kt->find("fun createNotificationChannel(") != std::string::npos &&
-                activity_kt->find("fun deleteNotificationChannel(") != std::string::npos &&
-                activity_kt->find("fun cancelAllNotifications(): Boolean") != std::string::npos &&
-                activity_kt->find("nativeOnNotificationAction(") != std::string::npos &&
-                activity_kt->find("fun setDynamicShortcuts(") != std::string::npos &&
-                activity_kt->find("fun pushDynamicShortcut(") != std::string::npos &&
-                activity_kt->find("fun removeDynamicShortcuts(") != std::string::npos &&
-                activity_kt->find("fun removeAllDynamicShortcuts(): Boolean") != std::string::npos &&
-                activity_kt->find("fun requestPinShortcut(") != std::string::npos &&
-                activity_kt->find("nativeOnShortcut(handle: Long, shortcutId: String, route: String)") !=
-                    std::string::npos &&
-                activity_kt->find("nativeSetRoute(handle: Long, route: String, shortcutId: String)") !=
-                    std::string::npos);
+    const auto proj_settings = cli::readAllText(proj / "android" / "settings.gradle.kts");
+    const auto proj_gradle = cli::readAllText(proj / "android" / "app" / "build.gradle.kts");
+    EXPECT_TRUE(proj_settings.has_value() && proj_settings->find("includeBuild(") != std::string::npos);
+    EXPECT_TRUE(proj_gradle.has_value() && proj_gradle->find("dev.reflet:reflet-android:") != std::string::npos &&
+                proj_gradle->find("isMinifyEnabled = true") != std::string::npos);
+    EXPECT_TRUE(!fs::exists(proj / "android" / "app" / "src" / "main" / "java" / "dev" / "reflet" / "runtime" /
+                            "RefletActivity.kt"));
 
     const auto rc = cli::readAllText(proj / "windows" / "app.rc");
     EXPECT_TRUE(rc.has_value() && rc->find("Acme Corp") != std::string::npos &&
@@ -1311,6 +1302,258 @@ namespace {
     fs::remove_all(tmp, ec);
   }
 
+  void testFontParsers() {
+    std::string err;
+
+    // 1. Fontsource catalog + metadata JSON
+    std::vector<cli::FontCatalogEntry> fs_cat;
+    const char* fs_catalog_json = R"json([
+      {"id":"lato","family":"Lato","category":"sans-serif","subsets":["latin","latin-ext"],"weights":[400,700],"styles":["normal","italic"]},
+      {"id":"inter","family":"Inter","category":"sans-serif","subsets":["latin","cyrillic"],"weights":[400,500,700],"styles":["normal"]}
+    ])json";
+    EXPECT_TRUE(cli::parseFontsourceCatalog(fs_catalog_json, fs_cat, err));
+    EXPECT_TRUE(fs_cat.size() == 2u);
+    EXPECT_TRUE(fs_cat[0].id == "lato" && fs_cat[0].family == "Lato" && fs_cat[0].source == "fontsource");
+    EXPECT_TRUE(fs_cat[1].subsets.size() == 2u && fs_cat[1].subsets[1] == "cyrillic");
+
+    cli::FontFamilyMeta fs_meta;
+    const char* fs_meta_json = R"json({
+      "id":"lato",
+      "family":"Lato",
+      "subsets":["latin","latin-ext"],
+      "weights":[400,700],
+      "styles":["normal"],
+      "variants":{
+        "400":{"normal":{"latin":{"url":{"ttf":"https://example.test/lato-latin-400.ttf","woff2":"https://example.test/lato-latin-400.woff2"}}}},
+        "700":{"normal":{"latin":{"url":{"woff2":"https://example.test/lato-latin-700.woff2"}}}}
+      }
+    })json";
+    EXPECT_TRUE(cli::parseFontsourceMetadata(fs_meta_json, fs_meta, err));
+    EXPECT_TRUE(fs_meta.id == "lato" && fs_meta.faces.size() == 2u);
+    EXPECT_TRUE(fs_meta.faces[0].urls.front().ends_with(".ttf"));  // ttf preferred over woff2
+
+    // 2. Bunny list JSON
+    std::vector<cli::FontCatalogEntry> bunny_cat;
+    const char* bunny_json = R"json({
+      "roboto":{"familyName":"Roboto","category":"sans-serif","subsets":["latin","cyrillic"],"weights":[400,700],"styles":["normal","italic"]}
+    })json";
+    EXPECT_TRUE(cli::parseBunnyList(bunny_json, bunny_cat, err));
+    EXPECT_TRUE(bunny_cat.size() == 1u && bunny_cat[0].family == "Roboto" && bunny_cat[0].source == "bunny");
+
+    // 3. Google / Bunny CSS2 extraction
+    const char* css2 = R"css(
+/* cyrillic */
+@font-face {
+  font-family: 'Lato';
+  font-style: normal;
+  font-weight: 400;
+  src: url(https://fonts.gstatic.com/s/lato/v24/lato-cyr.ttf) format('truetype');
+}
+/* latin */
+@font-face {
+  font-family: 'Lato';
+  font-style: normal;
+  font-weight: 400;
+  src: url(https://fonts.gstatic.com/s/lato/v24/lato-latin-400.woff2) format('woff2');
+}
+/* latin */
+@font-face {
+  font-family: 'Lato';
+  font-style: italic;
+  font-weight: 700;
+  src: url(https://fonts.gstatic.com/s/lato/v24/lato-latin-700i.ttf) format('truetype');
+}
+)css";
+    const auto faces = cli::parseCss2FontFaces(css2);
+    EXPECT_TRUE(faces.size() == 3u);
+    EXPECT_TRUE(faces[0].subset == "cyrillic" && faces[0].weight == 400 && !faces[0].italic);
+    EXPECT_TRUE(faces[1].subset == "latin" && faces[1].urls.front().ends_with(".woff2"));
+    EXPECT_TRUE(faces[2].subset == "latin" && faces[2].weight == 700 && faces[2].italic);
+
+    const std::string gurl = cli::buildCss2Url("https://fonts.googleapis.com", "Open Sans", {700, 400}, true);
+    EXPECT_TRUE(gurl.find("Open+Sans") != std::string::npos);
+    EXPECT_TRUE(gurl.find("ital,wght@0,400;0,700;1,400;1,700") != std::string::npos);
+
+    // 4. Google catalog JSON (with XSSI prefix)
+    std::vector<cli::FontCatalogEntry> g_cat;
+    const char* g_json = ")]}'\n{\"familyMetadataList\":[{\"family\":\"Inter\",\"category\":\"SANS_SERIF\",\"subsets\":[\"latin\"],\"fonts\":{\"400\":{},\"700i\":{}}}]}";
+    EXPECT_TRUE(cli::parseGoogleCatalog(g_json, g_cat, err));
+    EXPECT_TRUE(g_cat.size() == 1u && g_cat[0].id == "inter" && g_cat[0].weights.size() == 2u);
+
+    // 5. Custom JSON registry parsing
+    std::vector<cli::FontFamilyMeta> custom_metas;
+    const char* custom_json = R"json({
+      "fonts": [{
+        "id": "brand-sans",
+        "family": "Brand Sans",
+        "subsets": ["latin"],
+        "weights": [400, 700],
+        "styles": ["normal"],
+        "files": {
+          "400-normal": "files/brand-400.ttf",
+          "700-normal": "https://cdn.example.test/brand-700.woff2"
+        }
+      }]
+    })json";
+    EXPECT_TRUE(cli::parseCustomFontRegistry(custom_json, "http://127.0.0.1:9999/registry.json", custom_metas, err));
+    EXPECT_TRUE(custom_metas.size() == 1u && custom_metas[0].faces.size() == 2u);
+    bool saw_resolved = false;
+    for (const auto& f : custom_metas[0].faces) {
+      if (f.weight == 400 && f.urls.front() == "http://127.0.0.1:9999/files/brand-400.ttf") {
+        saw_resolved = true;
+      }
+    }
+    EXPECT_TRUE(saw_resolved);
+    EXPECT_TRUE(cli::isDirectFontUrl("https://example.test/MyFont-Regular.ttf"));
+    EXPECT_TRUE(!cli::isDirectFontUrl("Lato"));
+    EXPECT_TRUE(cli::fontSlug("Open Sans") == "open-sans");
+  }
+
+  void testFontRegistryMockServerAndConfigSync() {
+#if !defined(_WIN32)
+    const fs::path tmp = makeTempDir("font_mock");
+    const fs::path srv_root = tmp / "srv";
+    const fs::path proj = tmp / "proj";
+    const fs::path cache = tmp / "cache";
+    const fs::path sources_toml = tmp / "font_sources.toml";
+    std::error_code mkdir_ec;
+    fs::create_directories(srv_root / "v1" / "fonts", mkdir_ec);
+    fs::create_directories(srv_root / "cdn" / "lato@latest", mkdir_ec);
+    fs::create_directories(srv_root / "direct", mkdir_ec);
+    fs::create_directories(proj, mkdir_ec);
+
+    // Minimal valid TrueType binary header (sfnt 0x00010000).
+    const std::string fake_ttf("\x00\x01\x00\x00\x00\x0C\x00\x80\x00\x03\x00\x40", 12u);
+    EXPECT_TRUE(cli::writeAllText(srv_root / "cdn" / "lato@latest" / "latin-400-normal.ttf", fake_ttf));
+    EXPECT_TRUE(cli::writeAllText(srv_root / "cdn" / "lato@latest" / "latin-700-normal.ttf", fake_ttf));
+    EXPECT_TRUE(cli::writeAllText(srv_root / "cdn" / "lato@latest" / "latin-ext-400-normal.ttf", fake_ttf));
+    EXPECT_TRUE(cli::writeAllText(srv_root / "cdn" / "lato@latest" / "latin-ext-700-normal.ttf", fake_ttf));
+    EXPECT_TRUE(cli::writeAllText(srv_root / "direct" / "MyBrand-Regular.ttf", fake_ttf));
+
+    cli::StaticHttpServer srv;
+    std::string err;
+    EXPECT_TRUE(srv.start(srv_root, "127.0.0.1", 0, err));
+    const std::string base = "http://127.0.0.1:" + std::to_string(srv.port());
+
+    const std::string fs_catalog =
+        R"([{"id":"lato","family":"Lato","category":"sans-serif","subsets":["latin","latin-ext"],"weights":[400,700],"styles":["normal"]}])";
+    const std::string fs_lato =
+        R"({"id":"lato","family":"Lato","subsets":["latin","latin-ext"],"weights":[400,700],"styles":["normal"],"variants":{)"
+        R"("400":{"normal":{"latin":{"url":{"ttf":")" + base + R"(/cdn/lato@latest/latin-400-normal.ttf"}},"latin-ext":{"url":{"ttf":")" + base + R"(/cdn/lato@latest/latin-ext-400-normal.ttf"}}}},)"
+        R"("700":{"normal":{"latin":{"url":{"ttf":")" + base + R"(/cdn/lato@latest/latin-700-normal.ttf"}},"latin-ext":{"url":{"ttf":")" + base + R"(/cdn/lato@latest/latin-ext-700-normal.ttf"}}}}}})";
+    EXPECT_TRUE(cli::writeAllText(srv_root / "v1" / "fonts.json", fs_catalog));
+    EXPECT_TRUE(cli::writeAllText(srv_root / "v1" / "fonts" / "lato", fs_lato));
+
+    const std::string custom_reg =
+        R"({"fonts":[{"id":"brand","family":"Brand","subsets":["latin"],"weights":[400],"styles":["normal"],"files":{"400-normal":")" + base + R"(/direct/MyBrand-Regular.ttf"}}]})";
+    EXPECT_TRUE(cli::writeAllText(srv_root / "custom.json", custom_reg));
+
+    std::thread th([&]() { srv.serveLoop(); });
+
+    cli::CliContext ctx;
+    cli::FontRegistryOptions reg_opts;
+    reg_opts.fontsource_url = base;
+    reg_opts.fontsource_cdn_url = base + "/cdn";
+    reg_opts.bunny_url = "http://127.0.0.1:1";
+    reg_opts.google_url = "http://127.0.0.1:1";
+    reg_opts.google_catalog_url = "http://127.0.0.1:1";
+    reg_opts.cache_dir = cache;
+    reg_opts.user_sources_file = sources_toml;
+
+    const fs::path toml_path = proj / "reflet.toml";
+    EXPECT_TRUE(cli::writeAllText(toml_path, "[project]\nname = \"FontApp\"\n\n[assets]\nmode = \"directory\"\n"));
+
+    // Auto-Lato via ensureDefaultFont
+    const cli::FontEnsureResult ens = cli::ensureDefaultFont(ctx, toml_path, reg_opts);
+    EXPECT_TRUE(ens.installed && ens.family == "Lato" && ens.source == "fontsource");
+    EXPECT_TRUE(fs::is_regular_file(proj / "assets" / "fonts" / "lato-latin-400-normal.ttf"));
+    EXPECT_TRUE(fs::is_regular_file(proj / "assets" / "fonts" / "lato-latin-700-normal.ttf"));
+    EXPECT_TRUE(fs::is_regular_file(cache / "fontsource" / "lato" / "lato-latin-400-normal.ttf"));
+
+    // Cache hit verification on second fetch
+    {
+      cli::FontRegistry reg(ctx, reg_opts);
+      cli::FontRequest req;
+      req.family = "Lato";
+      req.weights = {400, 700};
+      req.subsets = {"latin", "latin-ext"};
+      req.source = "fontsource";
+      cli::FetchedFontFamily fetched;
+      EXPECT_TRUE(reg.fetch(req, fetched, err));
+      EXPECT_TRUE(fetched.all_from_cache && reg.stats().downloads == 0 && reg.stats().cache_hits == 4);
+    }
+
+    // sources add / list / remove + add from custom source + direct URL
+    EXPECT_TRUE(cli::runFontSourcesAddCommand("corp", base + "/custom.json", reg_opts) == 0);
+    EXPECT_TRUE(cli::runFontSourcesListCommand(cli::pathToUtf8(toml_path), reg_opts) == 0);
+
+    cli::FontAddOptions add_custom;
+    add_custom.family_or_url = "Brand";
+    add_custom.source = "corp";
+    add_custom.weights = "400";
+    add_custom.subsets = "latin";
+    add_custom.toml_path = cli::pathToUtf8(toml_path);
+    EXPECT_TRUE(cli::runFontAddCommand(ctx, add_custom, reg_opts) == 0);
+
+    cli::FontAddOptions add_url;
+    add_url.family_or_url = base + "/direct/MyBrand-Regular.ttf";
+    add_url.make_default = true;
+    add_url.toml_path = cli::pathToUtf8(toml_path);
+    EXPECT_TRUE(cli::runFontAddCommand(ctx, add_url, reg_opts) == 0);
+
+    EXPECT_TRUE(cli::runFontListCommand(cli::pathToUtf8(toml_path)) == 0);
+    EXPECT_TRUE(cli::runFontDefaultCommand("Lato", cli::pathToUtf8(toml_path)) == 0);
+
+    cli::FontRemoveOptions rm_opts;
+    rm_opts.family = "Brand";
+    rm_opts.delete_files = true;
+    rm_opts.toml_path = cli::pathToUtf8(toml_path);
+    EXPECT_TRUE(cli::runFontRemoveCommand(rm_opts) == 0);
+
+    cli::FontSyncOptions sync_opts;
+    sync_opts.toml_path = cli::pathToUtf8(toml_path);
+    EXPECT_TRUE(cli::runFontSyncCommand(ctx, sync_opts, reg_opts) == 0);
+    EXPECT_TRUE(cli::runFontSourcesRemoveCommand("corp", reg_opts) == 0);
+
+    // config sync wires REFLET_EXTRA_FONT_DIRS & REFLET_DEFAULT_FONT_FAMILY,
+    // and bootstrap template uses REFLET_BUILD_DEMO + EXCLUDE_FROM_ALL.
+    const fs::path cfg_out = proj / "reflet.config.cmake";
+    EXPECT_TRUE(cli::runConfigSyncCommand(toml_path, cfg_out) == 0);
+    const auto cfg_text = cli::readAllText(cfg_out);
+    EXPECT_TRUE(cfg_text.has_value());
+    EXPECT_TRUE(cfg_text->find("REFLET_EXTRA_FONT_DIRS assets/fonts") != std::string::npos ||
+                cfg_text->find("REFLET_EXTRA_FONT_DIRS \"assets/fonts\"") != std::string::npos);
+    EXPECT_TRUE(cfg_text->find("REFLET_DEFAULT_FONT_FAMILY \"Lato\"") != std::string::npos);
+
+    // Verify bootstrap template fix (REFLET_BUILD_DEMO + EXCLUDE_FROM_ALL)
+    const fs::path boot_proj = tmp / "boot_proj";
+    cli::CreateOptions copts;
+    copts.name = "BootApp";
+    copts.parent_dir = cli::pathToUtf8(boot_proj);
+    copts.tmpl = "app";
+    copts.no_default_font = true;
+    EXPECT_TRUE(cli::runCreateCommand(ctx, copts) == 0);
+    const auto boot_text = cli::readAllText(boot_proj / "BootApp" / "cmake" / "reflet_bootstrap.cmake");
+    EXPECT_TRUE(boot_text.has_value());
+    EXPECT_TRUE(boot_text->find("REFLET_BUILD_DEMO OFF") != std::string::npos);
+    EXPECT_TRUE(boot_text->find("REFLET_BUILD_DEMOS") == std::string::npos);
+    EXPECT_TRUE(boot_text->find("EXCLUDE_FROM_ALL") != std::string::npos);
+
+    // Offline auto-Lato with an empty cache never hard-fails
+    cli::FontRegistryOptions offline_opts = reg_opts;
+    offline_opts.cache_dir = tmp / "empty_cache";
+    offline_opts.offline = true;
+    const cli::FontEnsureResult off =
+        cli::ensureDefaultFont(ctx, boot_proj / "BootApp" / "reflet.toml", offline_opts);
+    EXPECT_TRUE(!off.installed && off.warning.find("reflet font sync") != std::string::npos);
+
+    srv.stop();
+    th.join();
+    std::error_code ec;
+    fs::remove_all(tmp, ec);
+#endif
+  }
+
 }  // namespace
 
 int main() {
@@ -1330,6 +1573,8 @@ int main() {
   testStaticHttpServer();
   testPlatformConfigSyncAllPlatforms();
   testDevPackageAutoIconsAndSigning();
+  testFontParsers();
+  testFontRegistryMockServerAndConfigSync();
   testCliBinarySmoke();
 
   if (g_failures > 0) {

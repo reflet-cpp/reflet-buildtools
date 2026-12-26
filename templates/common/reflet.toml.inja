@@ -39,6 +39,12 @@ mode = "{{ assets_mode }}"
 clean_stale = true
 default_fonts = {{ default_fonts }}
 system_fonts = false
+{% if not no_default_font %}
+
+[fonts]
+dir = "assets/fonts"
+default = "Lato"
+{% endif %}
 {% if assets_mode == "fpak" %}
 
 [assets.fpak]

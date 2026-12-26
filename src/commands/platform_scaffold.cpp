@@ -377,6 +377,11 @@ namespace reflet::cli {
           {"agp_version", opts.agp_version},
           {"kotlin_version", opts.kotlin_version},
           {"agp_builtin_kotlin", agp_builtin_kotlin},
+          {"reflet_version", opts.reflet_version.empty() ? std::string("2026.0.2-alpha.1") : opts.reflet_version},
+          {"reflet_android_runtime_dir",
+           opts.reflet_android_runtime_dir.empty()
+               ? std::string("../../forma/reflet_platform/backends/android/runtime")
+               : opts.reflet_android_runtime_dir},
       };
 
       // Migrate MainActivity.kt cleanly before rendering if `org`/`app_id` changed.
@@ -405,8 +410,6 @@ namespace reflet::cli {
            ScaffoldPolicy::ManagedRegions},
           {"platforms/android/app/src/main/res/values/styles.xml.inja", "android/app/src/main/res/values/styles.xml",
            ScaffoldPolicy::UserOwned},
-          {"platforms/android/app/src/main/java/dev/reflet/runtime/RefletActivity.kt.inja",
-           "android/app/src/main/java/dev/reflet/runtime/RefletActivity.kt", ScaffoldPolicy::Generated},
           {"platforms/android/app/src/main/java/MainActivity.kt.inja",
            "android/app/src/main/java/" + pkg_path + "/MainActivity.kt", ScaffoldPolicy::UserOwned},
       };

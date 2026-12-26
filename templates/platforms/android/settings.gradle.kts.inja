@@ -10,7 +10,15 @@ dependencyResolutionManagement {
   repositories {
     google()
     mavenCentral()
+    mavenLocal()
   }
 }
+
+// Use the local Reflet Android runtime checkout when present; otherwise resolve dev.reflet:reflet-android from Maven.
+val refletAndroidRuntime = file("{{ reflet_android_runtime_dir }}")
+if (refletAndroidRuntime.exists()) {
+  includeBuild(refletAndroidRuntime)
+}
+
 rootProject.name = "{{ project_name }}"
 include(":app")

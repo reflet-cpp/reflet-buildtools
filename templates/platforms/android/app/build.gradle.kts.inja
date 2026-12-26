@@ -49,6 +49,12 @@ android {
 
   buildTypes {
     getByName("release") {
+      isMinifyEnabled = true
+      isShrinkResources = true
+      proguardFiles(
+        getDefaultProguardFile("proguard-android-optimize.txt"),
+        "proguard-rules.pro"
+      )
       val releaseSign = signingConfigs.getByName("release")
       if (releaseSign.storeFile != null) {
         signingConfig = releaseSign
@@ -77,4 +83,8 @@ android {
     jvmTarget = "17"
   }
 {% endif %}
+}
+
+dependencies {
+  implementation("dev.reflet:reflet-android:{{ reflet_version }}")
 }

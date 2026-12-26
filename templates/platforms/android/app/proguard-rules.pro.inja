@@ -1,1 +1,7 @@
-# Add project-specific R8/ProGuard rules here.
+# Project-specific R8/ProGuard rules.
+#
+# dev.reflet:reflet-android bundles its own consumer-rules.pro covering RefletActivity and every JNI entry point,
+# so only your app's own entry-point classes need to be listed here.
+-keep public class {{ pkg }}.MainActivity extends dev.reflet.runtime.RefletActivity {
+  public <init>();
+}

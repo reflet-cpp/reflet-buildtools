@@ -4,7 +4,7 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/reflet.kits.cmake")
 
 if(NOT TARGET Reflet::Ui)
   set(REFLET_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-  set(REFLET_BUILD_DEMOS OFF CACHE BOOL "" FORCE)
+  set(REFLET_BUILD_DEMO OFF CACHE BOOL "" FORCE)
 endif()
 
 {% if kit_source == "github" %}
@@ -19,7 +19,7 @@ if(NOT TARGET Reflet::Ui)
   FetchContent_Populate(reflet)
   include("${reflet_SOURCE_DIR}/CMake/RefletProject.cmake")
   include("${CMAKE_CURRENT_SOURCE_DIR}/reflet.config.cmake")
-  add_subdirectory("${reflet_SOURCE_DIR}" "${reflet_BINARY_DIR}")
+  add_subdirectory("${reflet_SOURCE_DIR}" "${reflet_BINARY_DIR}" EXCLUDE_FROM_ALL)
 endif()
 {% for kit in external_kits %}
 if(NOT TARGET {{ kit.target }})
@@ -40,12 +40,12 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/reflet/CMake/RefletProject.cm
 endif()
 
 if(NOT TARGET Reflet::Ui)
-  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/third_party/reflet" "${CMAKE_BINARY_DIR}/reflet")
+  add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/third_party/reflet" "${CMAKE_BINARY_DIR}/reflet" EXCLUDE_FROM_ALL)
 endif()
 {% else %}
 include("{{ reflet_path }}/CMake/RefletProject.cmake")
 include("${CMAKE_CURRENT_SOURCE_DIR}/reflet.config.cmake")
-add_subdirectory("{{ reflet_path }}" "${CMAKE_BINARY_DIR}/reflet")
+add_subdirectory("{{ reflet_path }}" "${CMAKE_BINARY_DIR}/reflet" EXCLUDE_FROM_ALL)
 {% endif %}
 
 if(COMMAND reflet_link_project_kits)

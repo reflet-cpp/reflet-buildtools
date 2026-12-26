@@ -1,5 +1,6 @@
 #include "commands/create_command.h"
 
+#include "assets/font_registry.h"
 #include "commands/config_command.h"
 #include "commands/platform_scaffold.h"
 #include "github/kit_manifest.h"
@@ -295,6 +296,7 @@ namespace reflet::cli {
         {"strip_fonts", opts.strip_fonts},
         {"traceql", opts.traceql},
         {"default_fonts", opts.tmpl != "embedded"},
+        {"no_default_font", opts.no_default_font || opts.tmpl == "embedded"},
         {"ota", opts.ota},
         {"reflet_path", replaceAll(reflet_path, "\\", "/")},
         {"engine_repo", tc_catalog.engine_repo},
@@ -383,6 +385,16 @@ namespace reflet::cli {
       return 1;
     }
     report.record(ScaffoldLock::kLockRelPath, ScaffoldAction::Created);
+
+    if (!opts.no_default_font && opts.tmpl != "embedded") {
+      const FontEnsureResult ensured = ensureDefaultFont(ctx, toml_path);
+      if (ensured.installed) {
+        std::printf("Installed default font '%s' from %s (%zu file(s)) into assets/fonts\n",
+                    ensured.family.c_str(), ensured.source.c_str(), ensured.files.size());
+      } else if (!ensured.warning.empty()) {
+        std::fprintf(stderr, "%s\n", ensured.warning.c_str());
+      }
+    }
 
     std::printf("Created Reflet project '%s' in %s (kit-source=%s)\n", opts.name.c_str(),
                 pathToUtf8(project_dir).c_str(), opts.kit_source.c_str());

@@ -133,6 +133,7 @@ add_library(reflet_cli_base STATIC
   src/github/toolchain_versions.cpp
   src/github/upstream.cpp
   src/assets/fmts_baker.cpp
+  src/assets/font_registry.cpp
   src/assets/icon_generator.cpp
   src/assets/icon_scanner.cpp
   src/assets/subsetter.cpp

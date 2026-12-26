@@ -47,6 +47,8 @@ namespace reflet::cli {
     std::string android_sign_store_password{};
     std::string android_sign_key_alias{};
     std::string android_sign_key_password{};
+    std::string reflet_version{"2026.0.2-alpha.1"};
+    std::string reflet_android_runtime_dir{};
 
     std::string win_company{};
     std::string win_copyright{};

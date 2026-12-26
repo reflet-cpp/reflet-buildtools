@@ -89,6 +89,15 @@ int main(int argc, char** argv) {
     std::vector<std::string> gen_cmd;
   } font_args;
 
+  reflet::cli::FontSearchOptions font_search_opts;
+  reflet::cli::FontAddOptions font_add_opts;
+  reflet::cli::FontRemoveOptions font_remove_opts;
+  reflet::cli::FontSyncOptions font_sync_opts;
+  std::string font_default_family;
+  std::string font_source_name;
+  std::string font_source_url;
+  std::string font_toml_path{"reflet.toml"};
+
   reflet::cli::AssetsFetchOptions assets_fetch_opts;
   reflet::cli::AssetsStripOptions assets_strip_opts;
   reflet::cli::AssetsIconsOptions assets_icons_opts;
@@ -173,6 +182,8 @@ int main(int argc, char** argv) {
     cmd->add_option("--assets", create_opts.assets_mode, "Asset mode: embedded | fpak | directory")
         ->check(CLI::IsMember({"embedded", "fpak", "directory"}));
     cmd->add_flag("--strip-fonts", create_opts.strip_fonts, "Add [assets.strip] and [assets.msdf] sections");
+    cmd->add_flag("--no-default-font", create_opts.no_default_font,
+                  "Skip auto-downloading the default Lato font into assets/fonts/");
     cmd->add_flag("--traceql", create_opts.traceql, "Enable TraceQL telemetry bridge");
     cmd->add_flag("--ota", create_opts.ota, "Add Shorebird-style [patch] OTA section and ota kit");
     cmd->add_option("--reflet-path", create_opts.reflet_path, "Path to Reflet engine checkout");
@@ -202,10 +213,73 @@ int main(int argc, char** argv) {
     cmd->callback([&]() { exit_code = reflet::cli::runPackCommand(pack_opts); });
   }
 
-  // reflet font bake-fmts
+  // reflet font <search|add|list|remove|default|sync|sources|bake-fmts>
   {
-    auto* font = app.add_subcommand("font", "Font atlas conversion utilities");
+    auto* font = app.add_subcommand("font", "Download, manage, and bake project fonts");
     font->require_subcommand(1);
+
+    auto* search = font->add_subcommand("search", "Search fonts across Fontsource, Bunny, Google, and custom sources");
+    search->add_option("query", font_search_opts.query, "Font family search query")->required();
+    search->add_option("--source", font_search_opts.source,
+                       "Provider: all | fontsource | bunny | google | <custom>");
+    search->add_option("--subset", font_search_opts.subset, "Filter by subset (e.g. latin, cyrillic)");
+    search->add_option("--limit", font_search_opts.limit, "Maximum results (default: 20)");
+    search->add_option("--file", font_search_opts.toml_path, "Path to reflet.toml");
+    search->callback([&]() { exit_code = reflet::cli::runFontSearchCommand(ctx, font_search_opts); });
+
+    auto* add = font->add_subcommand("add", "Download and install a font family or direct URL into the project");
+    add->add_option("family_or_url", font_add_opts.family_or_url, "Font family name or direct .ttf/.otf/.woff2 URL")
+        ->required();
+    add->add_option("--weights", font_add_opts.weights, "Comma-separated weights (default: 400,700)");
+    add->add_flag("--italic", font_add_opts.italic, "Include italic variants");
+    add->add_option("--subsets", font_add_opts.subsets, "Comma-separated subsets (default: latin)");
+    add->add_option("--source", font_add_opts.source,
+                    "Provider: auto | fontsource | bunny | google | url | <custom>");
+    add->add_flag("--default", font_add_opts.make_default, "Set as [fonts].default");
+    add->add_option("--out", font_add_opts.out_dir, "Output font directory (default: assets/fonts)");
+    add->add_option("--file", font_add_opts.toml_path, "Path to reflet.toml");
+    add->callback([&]() { exit_code = reflet::cli::runFontAddCommand(ctx, font_add_opts); });
+
+    auto* list = font->add_subcommand("list", "List fonts configured in reflet.toml");
+    list->add_option("--file", font_toml_path, "Path to reflet.toml");
+    list->callback([&]() { exit_code = reflet::cli::runFontListCommand(font_toml_path); });
+
+    auto* remove = font->add_subcommand("remove", "Remove a font family from reflet.toml");
+    remove->add_option("family", font_remove_opts.family, "Font family name")->required();
+    remove->add_flag("--delete-files", font_remove_opts.delete_files, "Also delete installed font files");
+    remove->add_option("--file", font_remove_opts.toml_path, "Path to reflet.toml");
+    remove->callback([&]() { exit_code = reflet::cli::runFontRemoveCommand(font_remove_opts); });
+
+    auto* def = font->add_subcommand("default", "Set the project default font family");
+    def->add_option("family", font_default_family, "Installed font family name")->required();
+    def->add_option("--file", font_toml_path, "Path to reflet.toml");
+    def->callback([&]() { exit_code = reflet::cli::runFontDefaultCommand(font_default_family, font_toml_path); });
+
+    auto* sync = font->add_subcommand("sync", "Install declared fonts (or auto-fetch Lato when none declared)");
+    sync->add_option("--out", font_sync_opts.out_dir, "Output font directory (default: assets/fonts)");
+    sync->add_option("--file", font_sync_opts.toml_path, "Path to reflet.toml");
+    sync->callback([&]() { exit_code = reflet::cli::runFontSyncCommand(ctx, font_sync_opts); });
+
+    auto* sources = font->add_subcommand("sources", "Manage custom JSON font server sources");
+    auto* src_list = sources->add_subcommand("list", "List built-in and custom font sources");
+    src_list->add_option("--file", font_toml_path, "Path to reflet.toml");
+    src_list->callback([&]() { exit_code = reflet::cli::runFontSourcesListCommand(font_toml_path); });
+
+    auto* src_add = sources->add_subcommand("add", "Add or update a custom JSON font source");
+    src_add->add_option("name", font_source_name, "Source name")->required();
+    src_add->add_option("url", font_source_url, "JSON registry URL or local path")->required();
+    src_add->callback([&]() { exit_code = reflet::cli::runFontSourcesAddCommand(font_source_name, font_source_url); });
+
+    auto* src_rm = sources->add_subcommand("remove", "Remove a custom JSON font source");
+    src_rm->add_option("name", font_source_name, "Source name")->required();
+    src_rm->callback([&]() { exit_code = reflet::cli::runFontSourcesRemoveCommand(font_source_name); });
+
+    sources->callback([&]() {
+      if (sources->get_subcommands().empty()) {
+        exit_code = reflet::cli::runFontSourcesListCommand(font_toml_path);
+      }
+    });
+
     auto* bake = font->add_subcommand("bake-fmts", "Convert msdf-atlas-gen .bin + .json to .fmts v1");
     bake->add_option("atlas_bin", font_args.bin_path, "Input RGBA8 atlas .bin")->required();
     bake->add_option("atlas_json", font_args.json_path, "Input msdf-atlas-gen .json")->required();
