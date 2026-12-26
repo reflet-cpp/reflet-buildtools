@@ -1,4 +1,4 @@
-#include <reflet_windowing/app/app_entry.h>
+#include <reflet_platform/app/app_entry.h>
 
 class {{ cmake_target }}App final : public reflet::Application {
  public:

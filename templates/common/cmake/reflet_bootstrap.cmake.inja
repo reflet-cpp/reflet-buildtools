@@ -59,7 +59,7 @@ if(ANDROID)
     android
     log
     RefletUi
-    RefletWindowing
+    RefletPlatform
     reflet_project_kits
   )
 elseif(EMSCRIPTEN)
@@ -73,7 +73,7 @@ elseif(EMSCRIPTEN)
   )
   target_link_libraries({{ cmake_target }} PRIVATE
     RefletUi
-    RefletWindowing
+    RefletPlatform
     reflet_project_kits
   )
 else()
@@ -95,7 +95,7 @@ else()
   endif()
   target_link_libraries({{ cmake_target }} PRIVATE
     RefletUi
-    RefletWindowing
+    RefletPlatform
     reflet_project_kits
   )
 endif()
