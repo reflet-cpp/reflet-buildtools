@@ -4,6 +4,19 @@ project({{ project_name }} LANGUAGES CXX)
 # Reflet engine, kits, and platform target setup (auto-synced via `reflet config sync`).
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/reflet_bootstrap.cmake")
 
+# Optional binary-stripping and ubershader pruning cache options (defaults shown).
+# Set these BEFORE including `cmake/reflet_bootstrap.cmake` (or pass via -D<OPT>=ON|OFF):
+#   set(REFLET_SHADER_AUTO_PRUNE OFF CACHE BOOL "" FORCE)              # Scan binary for REFLET_SHADER_FEAT markers
+#   set(REFLET_ENABLE_FREETYPE_HINTING OFF CACHE BOOL "" FORCE)        # FreeType TrueType bytecode hinting
+#   set(REFLET_ENABLE_FREETYPE_WOFF OFF CACHE BOOL "" FORCE)           # FreeType WOFF1/gzip streams
+#   set(REFLET_ENABLE_FREETYPE_EMBEDDED_BITMAPS OFF CACHE BOOL "" FORCE) # FreeType embedded bitmap strikes
+#   set(REFLET_ENABLE_COLOR_EMOJI ON CACHE BOOL "" FORCE)              # COLRv1/SVG color emoji + sprite atlas path
+#   set(REFLET_ENABLE_PNG ON CACHE BOOL "" FORCE)                      # PNG decoding in stb_image
+#   set(REFLET_ENABLE_JPEG ON CACHE BOOL "" FORCE)                     # JPEG decoding in stb_image
+#   set(REFLET_MATERIAL_VECTOR_ICON_FALLBACK ON CACHE BOOL "" FORCE)   # Material procedural icon fallbacks (~25 KB)
+#   set(REFLET_VFX_ENABLE_GAUSSIAN_BLUR ON CACHE BOOL "" FORCE)        # VFX separable Gaussian blur pass
+#   set(REFLET_VFX_ENABLE_BOX_BLUR ON CACHE BOOL "" FORCE)             # VFX separable Box blur pass
+
 # ---------------------------------------------------------------------------
 # Add your own sources, dependencies, and link libraries below.
 # Reflet CLI will never overwrite this file.

@@ -16,6 +16,13 @@ traceql = {{ traceql }}
 shader_tiers = "BASELINE"
 blur_quality = "FAST"
 {% endif %}
+# Optional stripping & shader auto-prune flags live as CMake cache options
+# (set before `reflet_bootstrap.cmake` in CMakeLists.txt or via -D<OPT>=ON|OFF):
+#   REFLET_SHADER_AUTO_PRUNE (OFF), REFLET_ENABLE_FREETYPE_HINTING (OFF),
+#   REFLET_ENABLE_FREETYPE_WOFF (OFF), REFLET_ENABLE_FREETYPE_EMBEDDED_BITMAPS (OFF),
+#   REFLET_ENABLE_COLOR_EMOJI (ON), REFLET_ENABLE_PNG (ON), REFLET_ENABLE_JPEG (ON),
+#   REFLET_MATERIAL_VECTOR_ICON_FALLBACK (ON), REFLET_VFX_ENABLE_GAUSSIAN_BLUR (ON),
+#   REFLET_VFX_ENABLE_BOX_BLUR (ON).
 
 [kits]
 source = "{{ kit_source }}"

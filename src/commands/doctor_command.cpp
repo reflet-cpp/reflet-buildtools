@@ -571,6 +571,18 @@ namespace reflet::cli {
                          installHintFor("curl")});
         }
 
+        if (const auto py3 = ctx.findTool("python3")) {
+          const std::string ver = probeVersion(*py3, {"--version"});
+          out.push_back({g, "python3", CheckStatus::Ok, ver.empty() ? "installed" : ver, {pathToUtf8(*py3)}, ""});
+        } else {
+          out.push_back({g,
+                         "python3",
+                         CheckStatus::Warn,
+                         "python3 not found on PATH",
+                         {},
+                         "Optional: needed only for REFLET_SHADER_AUTO_PRUNE (reflet_shader_sync.py)."});
+        }
+
         if (const auto traceql = ctx.findTool("traceql")) {
           out.push_back({g, "traceql", CheckStatus::Ok, pathToUtf8(*traceql), {}, ""});
         } else if (verbose) {
