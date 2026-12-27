@@ -113,7 +113,7 @@ dependencies {
   implementation("dev.reflet:reflet-android:{{ reflet_version }}")
 }
 
-// Sync R8 keep rules with surviving REFLET_JNI_KEEP markers in the linked native libraries.
+// Sync R8 keep rules with surviving REFLET_JNI_KEEP markers in linked native libraries (uses KeepSync if installed, Kotlin fallback otherwise).
 val refletRoot = rootProject.file("{{ reflet_android_runtime_dir }}").toPath().normalize().toFile()
   .parentFile?.parentFile?.parentFile?.parentFile
 val syncScript = refletRoot?.resolve("reflet_platform/backends/android/runtime/reflet-jni-r8-sync.gradle.kts")

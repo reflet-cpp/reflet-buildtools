@@ -571,6 +571,18 @@ namespace reflet::cli {
                          installHintFor("curl")});
         }
 
+        if (const auto keepsync = ctx.findTool("keepsync")) {
+          const std::string ver = probeVersion(*keepsync, {"--version"});
+          out.push_back({g, "keepsync", CheckStatus::Ok, ver.empty() ? "installed" : ver, {pathToUtf8(*keepsync)}, ""});
+        } else {
+          out.push_back({g,
+                         "keepsync",
+                         CheckStatus::Warn,
+                         "keepsync not found on PATH",
+                         {},
+                         "Optional: install KeepSync for fast post-link JNI/R8 and shader auto-pruning (falls back to Kotlin/Python)."});
+        }
+
         if (const auto py3 = ctx.findTool("python3")) {
           const std::string ver = probeVersion(*py3, {"--version"});
           out.push_back({g, "python3", CheckStatus::Ok, ver.empty() ? "installed" : ver, {pathToUtf8(*py3)}, ""});
@@ -580,7 +592,7 @@ namespace reflet::cli {
                          CheckStatus::Warn,
                          "python3 not found on PATH",
                          {},
-                         "Optional: needed only for REFLET_SHADER_AUTO_PRUNE (reflet_shader_sync.py)."});
+                         "Optional: fallback for REFLET_SHADER_AUTO_PRUNE when keepsync is not installed."});
         }
 
         if (const auto traceql = ctx.findTool("traceql")) {
