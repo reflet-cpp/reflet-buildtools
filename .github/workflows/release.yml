@@ -353,7 +353,7 @@ jobs:
               exit 1
             fi
             for suffix in '-sources.jar' '-javadoc.jar' '.pom'; do
-              if ! echo "${LIST}" | grep -q "${suffix}\$"; then
+              if ! echo "${LIST}" | grep -q -- "${suffix}\$"; then
                 echo "ERROR: ${z} missing *${suffix}" >&2
                 exit 1
               fi
