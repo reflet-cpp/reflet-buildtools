@@ -7,6 +7,7 @@
 #include "cli/commands/build/package_command.h"
 #include "cli/commands/build/release_command.h"
 #include "cli/commands/env/doctor_command.h"
+#include "cli/commands/env/schema_command.h"
 #include "cli/commands/env/setup_command.h"
 #include "cli/commands/ota/diff_command.h"
 #include "cli/commands/ota/patch_command.h"
@@ -172,6 +173,22 @@ int main(int argc, char** argv) {
     cmd->callback([&]() {
       exit_code = reflet::cli::runSetupCommand(ctx, setup_args.tool, setup_args.check_only, setup_args.update);
     });
+  }
+
+  // reflet schema
+  static bool schema_json = false;
+  static std::string schema_name;
+  {
+    auto* schema = app.add_subcommand("schema", "List or print embedded JSON Schemas for Reflet manifests");
+    schema->require_subcommand(1);
+    auto* list_cmd = schema->add_subcommand("list", "List embedded JSON Schemas and their $id URLs");
+    list_cmd->add_flag("--json", schema_json, "Emit machine-readable JSON array");
+    list_cmd->callback([&]() { exit_code = reflet::cli::runSchemaListCommand(schema_json); });
+
+    auto* print_cmd = schema->add_subcommand("print", "Print a JSON Schema document to stdout");
+    print_cmd->add_option("name", schema_name, "Schema filename or stem (e.g. reflet.toml or assets-manifest)")
+        ->required();
+    print_cmd->callback([&]() { exit_code = reflet::cli::runSchemaPrintCommand(schema_name); });
   }
 
   // reflet create

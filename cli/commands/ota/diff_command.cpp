@@ -3,6 +3,7 @@
 #include "cli/ota/patch_format.h"
 #include "cli/platform/paths.h"
 #include "compiler/util/hex.h"
+#include "compiler/util/schema_registry.h"
 
 #include <algorithm>
 #include <cinttypes>
@@ -365,7 +366,7 @@ namespace reflet::cli {
     }
 
     json manifest;
-    manifest["schema"] = 1;
+    manifest["schema"] = reflet::compiler::fpatchManifestSchemaVersion();
     manifest["version"] = opts.version;
     manifest["base_version"] = opts.base_version;
     manifest["files"] = std::move(manifest_files);
@@ -454,8 +455,8 @@ namespace reflet::cli {
       std::fprintf(stderr, "ERROR: Invalid manifest JSON: %s\n", e.what());
       return 1;
     }
-    if (!manifest.is_object() || manifest.value("schema", 0) != 1 || !manifest.contains("files") ||
-        !manifest["files"].is_array()) {
+    if (!manifest.is_object() || manifest.value("schema", 0) != reflet::compiler::fpatchManifestSchemaVersion() ||
+        !manifest.contains("files") || !manifest["files"].is_array()) {
       std::fprintf(stderr, "ERROR: Unsupported file patch manifest schema.\n");
       return 1;
     }

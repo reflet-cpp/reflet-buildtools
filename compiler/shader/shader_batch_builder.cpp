@@ -4,6 +4,7 @@
 #include "compiler/shader/shader_codegen.h"
 #include "compiler/shader/shader_lowerer.h"
 #include "compiler/util/fs_util.h"
+#include "compiler/util/schema_registry.h"
 
 #include <algorithm>
 #include <atomic>
@@ -496,7 +497,7 @@ namespace reflet::compiler {
         });
       }
       nlohmann::json m = {
-          {"schema", "reflet-assets-v1"},
+          {"schema", assetsManifestSchema()},
           {"kind", "shaders"},
           {"library", library},
           {"namespace", var_namespace},

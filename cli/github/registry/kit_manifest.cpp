@@ -2,6 +2,7 @@
 
 #include "cli/github/registry/registry.h"
 #include "cli/platform/paths.h"
+#include "compiler/util/schema_registry.h"
 
 #include <algorithm>
 #include <cctype>
@@ -182,7 +183,9 @@ namespace reflet::cli {
       return false;
     }
     KitManifest m;
-    m.schema = static_cast<int>(doc.get_as<int64_t>("schema") ? doc.get_as<int64_t>("schema")->get() : 1);
+    m.schema = static_cast<int>(doc.get_as<int64_t>("schema")
+                                    ? doc.get_as<int64_t>("schema")->get()
+                                    : static_cast<int64_t>(reflet::compiler::kitManifestSchemaVersion()));
     m.id = tomlStr(doc, "id");
     m.name = tomlStr(doc, "name", m.id);
     m.version = tomlStr(doc, "version");

@@ -1,0 +1,54 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/reflet-cpp/reflet-buildtools/main/schemas/shader-build-manifest.schema.json",
+  "title": "Reflet Shader Build Manifest",
+  "description": "Input JSON manifest consumed by `refletc shader build --manifest <file>`.",
+  "type": "object",
+  "required": ["library", "targets"],
+  "properties": {
+    "library": { "type": "string", "minLength": 1 },
+    "namespace": { "type": "string" },
+    "legacy_namespace": { "type": "string" },
+    "strip_prefix": { "type": "string" },
+    "include_name": { "type": "string" },
+    "api_label": { "type": "string" },
+    "tier_label": { "type": "string" },
+    "quality_label": { "type": "string" },
+    "keepsync_status": { "type": "string" },
+    "compression": { "type": "string", "enum": ["none", "lz4"] },
+    "use_cpp_embed": { "type": "boolean" },
+    "strip_names": { "type": "boolean" },
+    "emit_registry": { "type": "boolean" },
+    "shaderc": { "type": "string" },
+    "shaderc_hash": { "type": "string" },
+    "cache_dir": { "type": "string" },
+    "lowered_dir": { "type": "string" },
+    "header_path": { "type": "string" },
+    "source_path": { "type": "string" },
+    "manifest_out": { "type": "string" },
+    "varying_def_default": { "type": "string" },
+    "include_dirs": { "type": "array", "items": { "type": "string" } },
+    "sources": { "type": "array", "items": { "type": "string" } },
+    "targets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["stage", "clean_name", "orig_base", "source", "output"],
+        "properties": {
+          "stage": { "type": "string", "enum": ["vs", "fs", "cs"] },
+          "clean_name": { "type": "string" },
+          "orig_base": { "type": "string" },
+          "backend": { "type": "string" },
+          "tier": { "type": "string" },
+          "source": { "type": "string" },
+          "varying_def": { "type": "string" },
+          "output": { "type": "string" },
+          "defines": { "type": "string" },
+          "embed_into_registry": { "type": "boolean" },
+          "embed_cpp_out": { "type": "string" },
+          "args": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

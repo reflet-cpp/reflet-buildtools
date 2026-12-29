@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/reflet-cpp/reflet-buildtools/main/schemas/font-source.schema.json",
+  "title": "Reflet Custom Font Source Catalog",
+  "description": "JSON catalog served by custom endpoints configured via `reflet font sources add <name> <url>`. Accepts either a top-level array or an object with a `fonts` array.",
+  "oneOf": [
+    {
+      "type": "array",
+      "items": { "$ref": "#/$defs/fontEntry" }
+    },
+    {
+      "type": "object",
+      "required": ["fonts"],
+      "properties": {
+        "fonts": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/fontEntry" }
+        }
+      }
+    }
+  ],
+  "$defs": {
+    "fontEntry": {
+      "type": "object",
+      "required": ["family"],
+      "properties": {
+        "id": { "type": "string" },
+        "family": { "type": "string", "minLength": 1 },
+        "subsets": { "type": "array", "items": { "type": "string" } },
+        "weights": { "type": "array", "items": { "type": "integer", "minimum": 1 } },
+        "styles": { "type": "array", "items": { "type": "string" } },
+        "files": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "format": "uri" }
+        }
+      }
+    }
+  }
+}

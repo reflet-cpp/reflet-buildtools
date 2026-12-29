@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/reflet-cpp/reflet-buildtools/main/schemas/upstream.schema.json",
+  "title": "Reflet Kit Upstream Manifest (upstream.json)",
+  "description": "Schema v2 manifest used by `reflet kit status|check|plan|generate|verify-map|history` and `reflet assets fetch`.",
+  "type": "object",
+  "required": ["schema_version", "kit_id", "kit_version", "tracks"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 2 },
+    "kit_id": { "type": "string", "minLength": 1 },
+    "kit_version": { "type": "string", "minLength": 1 },
+    "header_output": { "type": "string" },
+    "header_namespace": { "type": "string" },
+    "header_symbol_prefix": { "type": "string" },
+    "snapshot_commit": { "type": "string" },
+    "snapshot_date": { "type": "string" },
+    "reflet_only": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["local"],
+        "properties": {
+          "local": { "type": "string", "minLength": 1 },
+          "reason": { "type": "string" }
+        }
+      }
+    },
+    "sync_history": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kit_version": { "type": "string" },
+          "date": { "type": "string" },
+          "summary": { "type": "string" }
+        }
+      }
+    },
+    "tracks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["track_id", "repo", "commit_sha"],
+        "properties": {
+          "track_id": { "type": "string", "minLength": 1 },
+          "label": { "type": "string" },
+          "repo": { "type": "string", "minLength": 1 },
+          "branch": { "type": "string" },
+          "folder_path": { "type": "string" },
+          "commit_sha": { "type": "string", "minLength": 1 },
+          "commit_short": { "type": "string" },
+          "commit_date": { "type": "string" },
+          "library_version": { "type": "string" },
+          "spec_version": { "type": "string" },
+          "symbol": { "type": "string" },
+          "mappings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "upstream": { "type": "string" },
+                "local": { "type": "string" },
+                "note": { "type": "string" }
+              }
+            }
+          },
+          "assets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": { "type": "string" },
+                "dest": { "type": "string" },
+                "sha256": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

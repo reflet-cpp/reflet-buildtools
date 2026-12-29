@@ -1,6 +1,6 @@
 # Command reference
 
-`reflet-buildtools` provides two binaries: `reflet` (developer CLI) and `refletc` (build-time compiler).
+`reflet-buildtools` provides two binaries: `reflet` (developer CLI) and `refletc` (build-time compiler). For task-focused guides, see [docs/README.md](README.md).
 
 ## `refletc` (build-time compiler)
 
@@ -33,6 +33,7 @@ Global options:
 | --- | --- |
 | `reflet doctor [-v] [--json]` | Grouped diagnostics for toolchain, Android SDK/NDK, GPU, shaders/assets, and GitHub auth. |
 | `reflet setup [--tool <t>] [--check]` | Verify companion tools (`hb-subset`, `shaderc`, `msdf-atlas-gen`, `all`), download missing binaries into the cache dir (read-only with `--check`), and print OS install hints. |
+| `reflet schema <list\|print> [name] [--json]` | List or print embedded JSON Schemas from `schemas/*.schema.json`. See [Schemas](schemas.md). |
 | `reflet create <name> [opts]` | Scaffold a project with `reflet.toml`, flag-free `reflet.config.cmake`, `reflet.kits.cmake`, `CMakeLists.txt` (`--kit-source local\|submodule\|github`, `--platforms <list>` with aliases `desktop`/`mobile`/`all`, `--org <reverse-dns>`), `CMakePresets.json`, `src/main.cpp`, and only the enabled platform folders (`android/`, `macos/`, `windows/`, `linux/`, `web/`). |
 | `reflet platform <list\|add\|remove>` | Inspect enabled platforms, scaffold new platform folders (`android`, `macos`, `windows`, `linux`, `web`, `all`), or remove them (`--delete`) while keeping `reflet.toml` in sync. |
 | `reflet config sync [--file] [--out]` | Parse `reflet.toml` using `toml++` and regenerate `reflet.config.cmake` and `reflet.kits.cmake`. |

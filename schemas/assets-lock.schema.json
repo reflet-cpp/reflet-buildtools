@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/reflet-cpp/reflet-buildtools/main/schemas/assets-lock.schema.json",
+  "title": "Reflet Project Assets Lockfile (reflet.assets.lock)",
+  "description": "Human-readable lockfile emitted by `reflet assets sync` mapping FNV-1a IDs to relative project asset paths.",
+  "type": "object",
+  "required": ["schema", "total_entries", "total_bytes", "entries"],
+  "properties": {
+    "schema": { "type": "string", "const": "reflet-assets-lock-v1" },
+    "total_entries": { "type": "integer", "minimum": 0 },
+    "total_bytes": { "type": "integer", "minimum": 0 },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind", "path", "bytes"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^0x[0-9a-f]{16}(ULL)?$" },
+          "kind": { "type": "string", "enum": ["asset", "font", "image", "shader"] },
+          "path": { "type": "string", "minLength": 1 },
+          "bytes": { "type": "integer", "minimum": 0 }
+        }
+      }
+    }
+  }
+}

@@ -4,6 +4,7 @@
 #include "cli/platform/paths.h"
 #include "cli/platform/process.h"
 #include "compiler/util/hex.h"
+#include "compiler/util/schema_registry.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -426,7 +427,7 @@ namespace reflet::cli {
       if (!manifest.is_object()) {
         manifest = json::object();
       }
-      manifest["schema"] = 1;
+      manifest["schema"] = reflet::compiler::cdnManifestSchemaVersion();
       manifest["app_id"] = opts.app_id;
       manifest["channel"] = opts.channel;
       manifest["updated_at"] = isoUtcNow();

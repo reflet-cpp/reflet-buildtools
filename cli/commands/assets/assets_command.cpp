@@ -9,6 +9,7 @@
 #include "cli/github/release/upstream.h"
 #include "cli/platform/paths.h"
 #include "compiler/util/hex.h"
+#include "compiler/util/schema_registry.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -482,7 +483,7 @@ namespace reflet::cli {
 
     const fs::path out_path = fs::path(opts.output).is_absolute() ? fs::path(opts.output) : (proj_dir / opts.output);
     const nlohmann::json manifest = {
-        {"schema", "reflet-assets-lock-v1"},
+        {"schema", reflet::compiler::assetsLockSchema()},
         {"total_entries", entries.size()},
         {"total_bytes", total_bytes},
         {"entries", std::move(entries)},

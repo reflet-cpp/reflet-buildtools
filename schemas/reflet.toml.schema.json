@@ -1,0 +1,162 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/reflet-cpp/reflet-buildtools/main/schemas/reflet.toml.schema.json",
+  "title": "Reflet Project Configuration (reflet.toml)",
+  "description": "Project manifest parsed by `reflet config sync`, `reflet font`, `reflet assets`, `reflet kit`, and `reflet platform`.",
+  "type": "object",
+  "required": ["project"],
+  "properties": {
+    "project": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-.][A-Za-z0-9.]+)?$" },
+        "version_code": { "type": "integer", "minimum": 1 },
+        "template": { "type": "string", "enum": ["app", "material", "cupertino", "embedded"] },
+        "org": { "type": "string", "minLength": 1 },
+        "app_id": { "type": "string", "minLength": 1 },
+        "platforms": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["linux", "windows", "macos", "android", "web"] }
+        }
+      }
+    },
+    "engine": {
+      "type": "object",
+      "properties": {
+        "standard": { "type": "string", "enum": ["20", "23", "26", "29"] },
+        "backend": { "type": "array", "items": { "type": "string" } },
+        "shader_tiers": { "type": "string", "enum": ["BASELINE", "STANDARD", "MODERN", "ALL"] },
+        "blur_quality": { "type": "string", "enum": ["FAST", "BALANCED", "HIGH"] },
+        "blur_half_precision": { "type": "string" },
+        "widgets": { "type": "array", "items": { "type": "string" } },
+        "strip_unused": { "type": "boolean" },
+        "traceql": { "type": "boolean" },
+        "tests": { "type": "boolean" },
+        "demo": { "type": "boolean" }
+      }
+    },
+    "features": {
+      "type": "object",
+      "properties": {
+        "text": { "type": "boolean" },
+        "svg": { "type": "boolean" },
+        "blit": { "type": "boolean" },
+        "msdf": { "type": "boolean" },
+        "freetype": { "type": "boolean" },
+        "harfbuzz": { "type": "boolean" },
+        "woff2": { "type": "boolean" }
+      }
+    },
+    "kits": {
+      "type": "object",
+      "properties": {
+        "source": { "type": "string", "enum": ["local", "submodule", "github"] },
+        "enabled": { "type": "array", "items": { "type": "string" } },
+        "custom": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "source": { "type": "string", "enum": ["local", "submodule", "git", "github"] },
+              "path": { "type": "string" },
+              "repo": { "type": "string" },
+              "ref": { "type": "string" },
+              "cmake_target": { "type": "string" },
+              "cmake_package": { "type": "string" },
+              "headers_prefix": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "android": {
+      "type": "object",
+      "properties": {
+        "min_sdk": { "type": "integer", "minimum": 21 },
+        "abis": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "material": {
+      "type": "object",
+      "properties": {
+        "default_kit": { "type": "string", "enum": ["m2", "m3", "expressive"] },
+        "fonts": { "type": "string" },
+        "icons_style": { "type": "string" }
+      }
+    },
+    "assets": {
+      "type": "object",
+      "properties": {
+        "mode": { "type": "string", "enum": ["embedded", "fpak", "directory"] },
+        "clean_stale": { "type": "boolean" },
+        "default_fonts": { "type": "boolean" },
+        "system_fonts": { "type": "boolean" },
+        "default_images": { "type": "boolean" },
+        "extra_assets": { "type": "array", "items": { "type": "string" } },
+        "extra_fonts": { "type": "array", "items": { "type": "string" } },
+        "fpak": {
+          "type": "object",
+          "properties": {
+            "output": { "type": "string" },
+            "assets": { "type": "array", "items": { "type": "string" } },
+            "preserve_dirs": { "type": "boolean" }
+          }
+        },
+        "strip": {
+          "type": "object",
+          "properties": {
+            "scan_dirs": { "type": "array", "items": { "type": "string" } },
+            "unicode_ranges": { "type": "string" },
+            "extra_icons": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "msdf": {
+          "type": "object",
+          "properties": {
+            "quality": { "type": "string", "enum": ["compact", "balanced", "high"] },
+            "atlas_size": { "type": "integer", "minimum": 64, "maximum": 2048 },
+            "charset": { "type": "string" }
+          }
+        }
+      }
+    },
+    "fonts": {
+      "type": "object",
+      "properties": {
+        "dir": { "type": "string" },
+        "default": { "type": "string" },
+        "sources": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "format": "uri" }
+        },
+        "families": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "source": { "type": "string" },
+              "weights": { "type": "array", "items": { "type": "integer" } },
+              "italic": { "type": "boolean" },
+              "subsets": { "type": "array", "items": { "type": "string" } },
+              "files": { "type": "array", "items": { "type": "string" } },
+              "urls": { "type": "array", "items": { "type": "string", "format": "uri" } }
+            }
+          }
+        }
+      }
+    },
+    "patch": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "min_engine_abi": { "type": "integer", "minimum": 1 },
+        "slot_dir": { "type": "string" },
+        "platforms": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  }
+}

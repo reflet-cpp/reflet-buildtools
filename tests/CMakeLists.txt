@@ -66,6 +66,7 @@ add_executable(refletc_tests
   compiler/embed/test_embed_resources_fonts_images.cpp
   compiler/font/test_fmts_baker.cpp
   compiler/pack/test_fpak_packer.cpp
+  compiler/util/test_schemas.cpp
 )
 target_include_directories(refletc_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(refletc_tests PRIVATE refletc_base GTest::gtest_main)

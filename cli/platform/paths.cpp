@@ -362,46 +362,98 @@ namespace reflet::cli {
       }
     }
 
-    // 2. Sibling/explicit Reflet root tool directories & build outputs
-    auto probeRoot = [&](const fs::path& root) -> std::optional<fs::path> {
-      const fs::path tool_dir = root / "CMake" / "reflet_tools" / name_path;
+    // 2. Bundled reflet-buildtools bin/<tool>/<os>/ (relative to executable, reflet_root, or CWD)
+    auto probeToolDir = [&](const fs::path& tool_dir) -> std::optional<fs::path> {
       std::error_code ec;
-      if (fs::is_directory(tool_dir, ec) && !ec) {
-        const std::array<const char*, 4> os_dirs = {
+      if (!fs::is_directory(tool_dir, ec) || ec) {
+        return std::nullopt;
+      }
+      const std::array<const char*, 4> os_dirs = {
 #if defined(_WIN32)
-            "win32", "windows", "x64", "bin"
+          "win32", "windows", "x64", "bin"
 #elif defined(__APPLE__)
-            "macos", "darwin", "osx", "bin"
+          "macos", "darwin", "osx", "bin"
 #else
-            "linux", "posix", "x64", "bin"
+          "linux", "posix", "x64", "bin"
 #endif
-        };
-        for (const char* sub : os_dirs) {
-          if (auto found = probeCandidateWithExeSuffixes(tool_dir / sub / name_path)) {
-            return found;
-          }
-        }
-        if (auto found = probeCandidateWithExeSuffixes(tool_dir / name_path)) {
+      };
+      for (const char* sub : os_dirs) {
+        if (auto found = probeCandidateWithExeSuffixes(tool_dir / sub / name_path)) {
           return found;
         }
-        for (const auto& entry : fs::recursive_directory_iterator(tool_dir, ec)) {
-          if (ec) {
-            break;
-          }
-          std::error_code fec;
-          if (!entry.is_regular_file(fec) || fec) {
-            continue;
-          }
-          const std::string stem = pathToUtf8(entry.path().stem());
-          const std::string fname = pathToUtf8(entry.path().filename());
-          if ((fname == name || stem == name) && isExecutableFile(entry.path())) {
-            return entry.path();
-          }
+      }
+      if (auto found = probeCandidateWithExeSuffixes(tool_dir / name_path)) {
+        return found;
+      }
+      for (const auto& entry : fs::recursive_directory_iterator(tool_dir, ec)) {
+        if (ec) {
+          break;
+        }
+        std::error_code fec;
+        if (!entry.is_regular_file(fec) || fec) {
+          continue;
+        }
+        const std::string stem = pathToUtf8(entry.path().stem());
+        const std::string fname = pathToUtf8(entry.path().filename());
+        if ((fname == name || stem == name) && isExecutableFile(entry.path())) {
+          return entry.path();
         }
       }
+      return std::nullopt;
+    };
 
+    if (const fs::path exe = executablePath(); !exe.empty()) {
+      fs::path cur = exe.parent_path();
+      for (int i = 0; i < 4 && !cur.empty(); ++i) {
+        if (auto found = probeToolDir(cur / "bin" / name_path)) {
+          return found;
+        }
+        if (auto found = probeToolDir(cur / name_path)) {
+          return found;
+        }
+        const fs::path parent = cur.parent_path();
+        if (parent == cur) {
+          break;
+        }
+        cur = parent;
+      }
+    }
+
+    auto probeBuildtoolsSiblings = [&](const fs::path& base) -> std::optional<fs::path> {
+      if (base.empty() || base.parent_path().empty()) {
+        return std::nullopt;
+      }
+      const fs::path parent = base.parent_path();
+      for (const char* sibling : {"reflet-buildtools", "reflet-cli"}) {
+        if (auto found = probeToolDir(parent / sibling / "bin" / name_path)) {
+          return found;
+        }
+      }
+      return std::nullopt;
+    };
+
+    if (reflet_root) {
+      if (auto found = probeBuildtoolsSiblings(*reflet_root)) {
+        return found;
+      }
+    }
+    {
+      std::error_code ec;
+      const fs::path cwd = fs::current_path(ec);
+      if (!ec) {
+        if (auto found = probeToolDir(cwd / "bin" / name_path)) {
+          return found;
+        }
+        if (auto found = probeBuildtoolsSiblings(cwd)) {
+          return found;
+        }
+      }
+    }
+
+    // 3. Sibling/explicit Reflet root build outputs
+    auto probeRoot = [&](const fs::path& root) -> std::optional<fs::path> {
+      std::error_code ec;
       const fs::path build_root = root / "CMake" / "build";
-      ec.clear();
       if (fs::is_directory(build_root, ec) && !ec) {
         for (const auto& entry : fs::directory_iterator(build_root, ec)) {
           if (ec) {
@@ -442,7 +494,7 @@ namespace reflet::cli {
       }
     }
 
-    // 3. PATH
+    // 4. PATH
     const std::string path_env = getEnvVar("PATH");
     if (!path_env.empty()) {
 #if defined(_WIN32)

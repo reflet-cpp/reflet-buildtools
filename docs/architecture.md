@@ -6,6 +6,26 @@
 - `reflet` (`cli/main.cpp` + `reflet_cli_base`) — developer CLI linking `refletc_base` directly without duplicating compiler logic.
 
 ```text
+bin/                      Prebuilt companion host binaries
+  shaderc/{linux,macos,win32}/        bgfx shaderc
+  msdf-atlas-gen/{linux,win32}/       Offline MTSDF atlas generator
+
+schemas/                  JSON Schema Draft 2020-12 definitions (embedded via cmake/EmbedSchemas.cmake)
+  reflet.toml.schema.json
+  reflet-kit.toml.schema.json
+  upstream.schema.json
+  shader-build-manifest.schema.json
+  assets-manifest.schema.json
+  assets-lock.schema.json
+  font-source.schema.json
+  release.schema.json
+  cdn-manifest.schema.json
+  fpatch-manifest.schema.json
+
+cmake/
+  EmbedTemplates.cmake    Pure CMake embedder for resources/templates/**/*.inja
+  EmbedSchemas.cmake      Pure CMake embedder and constant generator for schemas/*.schema.json
+
 compiler/                 refletc_base + refletc executable
   main.cpp                Standalone refletc entry point
   driver/
@@ -30,6 +50,7 @@ compiler/                 refletc_base + refletc executable
   util/
     fs_util.{h,cpp}              File I/O and path utilities
     hex.{h,cpp}                  Hex encoding/decoding, key loading, OS CSPRNG
+    schema_registry.{h,cpp}      Embedded schemas and build-time schema constants
     sha256.{h,cpp}               SHA-256 helper
     template_render.{h,cpp}      Inja renderer for embedded resources/templates/compiler/*.inja
 
@@ -60,7 +81,7 @@ cli/                      reflet_cli_base + reflet executable
     fonts/subsetter.{h,cpp}       hb-subset / pyftsubset wrapper
     icons/icon_generator.{h,cpp}  Cross-platform app icon generator from a master PNG
     icons/icon_scanner.{h,cpp}    MaterialIcon scanner and reflet_used_icons.h emitter
-  commands/                       One module per top-level CLI command group
+  commands/                       One module per top-level CLI command group (incl. env/schema_command.{h,cpp})
 ```
 
 ## Templates (`resources/templates/`)

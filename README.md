@@ -61,9 +61,16 @@ Prebuilt release archives ship both `reflet` and `refletc` for these targets wit
 
 | Document | Description |
 | --- | --- |
-| [Commands](docs/commands.md) | `reflet` CLI and `refletc` compiler subcommands, flags, and workflows. |
-| [Architecture](docs/architecture.md) | Module layout (`compiler/`, `cli/`), `resources/templates/`, discovery order, and dependencies. |
+| [Docs index](docs/README.md) | Overview of all task guides and references. |
+| [Projects and platforms](docs/projects-and-platforms.md) | Environment setup (`doctor`/`setup`), `reflet create`, `reflet.toml`, platforms, `build`, and `run`. |
+| [Fonts](docs/fonts.md) | Search and download fonts, custom JSON sources, subsetting, and offline `.fmts` baking. |
+| [Assets and icons](docs/assets-and-icons.md) | Upstream asset fetch, lockfiles, icon stripping, cross-platform app icons, and `.fpak` packing. |
+| [Kits and registry](docs/kits-and-registry.md) | Connect official and custom kits via `reflet kit add` or CMake, plus upstream tracking. |
+| [Shaders and compiler](docs/shaders-and-compiler.md) | `refletc` shader/embed pipeline, `bin/` tool binaries, and CMake integration. |
+| [Schemas](docs/schemas.md) | JSON Schemas in `schemas/`, `#:schema` editor setup, and `reflet schema`. |
 | [OTA and packaging](docs/ota-and-packaging.md) | `.fpak` bundles, LZ4/Zstd/LZMA compression, `.rpatch` overlays, and Ed25519 signing. |
+| [Commands](docs/commands.md) | Full reference of `reflet` and `refletc` subcommands and flags. |
+| [Architecture](docs/architecture.md) | Module layout (`compiler/`, `cli/`, `bin/`, `schemas/`, `resources/templates/`) and dependencies. |
 
 ## License
 

@@ -56,7 +56,7 @@ namespace reflet::cli {
   [[nodiscard]] bool looksLikeRefletRoot(const std::filesystem::path& dir) noexcept;
 
   /// @brief Locates an executable in `<reflet_cache>/bin`, `<reflet_cache>/tools/<name>/*/<plat>`,
-  ///        Reflet root `CMake/reflet_tools/<tool>/<os>`, `<root>/CMake/build/*/bin`, then `PATH`.
+  ///        `reflet-buildtools` `bin/<tool>/<os>`, `<root>/CMake/build/*/bin`, then `PATH`.
   [[nodiscard]] std::optional<std::filesystem::path> findExecutable(
       std::string_view name,
       const std::optional<std::filesystem::path>& reflet_root = std::nullopt) noexcept;

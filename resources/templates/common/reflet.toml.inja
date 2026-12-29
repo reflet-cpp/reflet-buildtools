@@ -1,3 +1,4 @@
+#:schema https://raw.githubusercontent.com/reflet-cpp/reflet-buildtools/main/schemas/reflet.toml.schema.json
 [project]
 name = "{{ project_name }}"
 version = "0.1.0"

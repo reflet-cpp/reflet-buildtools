@@ -98,15 +98,34 @@ add_custom_command(
   VERBATIM
 )
 
+# Embed JSON Schemas and canonical schema constants for `refletc` and `reflet` (zero Python).
+file(GLOB REFLET_SCHEMA_FILES CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/schemas/*.schema.json"
+)
+set(_REFLET_EMBEDDED_SCHEMAS_HEADER "${CMAKE_BINARY_DIR}/generated/embedded_schemas.h")
+add_custom_command(
+  OUTPUT "${_REFLET_EMBEDDED_SCHEMAS_HEADER}"
+  COMMAND "${CMAKE_COMMAND}"
+    "-DSCHEMAS_DIR=${CMAKE_CURRENT_SOURCE_DIR}/schemas"
+    "-DOUTPUT_FILE=${_REFLET_EMBEDDED_SCHEMAS_HEADER}"
+    "-DNAMESPACE=reflet::compiler::embedded_schemas"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSchemas.cmake"
+  DEPENDS ${REFLET_SCHEMA_FILES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedSchemas.cmake"
+  COMMENT "Embedding Reflet JSON schemas"
+  VERBATIM
+)
+
 # ==============================================================================
 # refletc — unified build-time compiler (shader, embed, font bake-fmts, pack)
 # ==============================================================================
 add_library(refletc_base STATIC
   "${_REFLETC_EMBEDDED_TEMPLATES_HEADER}"
+  "${_REFLET_EMBEDDED_SCHEMAS_HEADER}"
   compiler/driver/compiler_cli.cpp
   compiler/driver/process_runner.cpp
   compiler/util/fs_util.cpp
   compiler/util/hex.cpp
+  compiler/util/schema_registry.cpp
   compiler/util/sha256.cpp
   compiler/util/template_render.cpp
   compiler/shader/shader_block_parser.cpp
@@ -256,6 +275,7 @@ add_library(reflet_cli_base STATIC
   cli/commands/ota/diff_command.cpp
   cli/commands/registry/kit_command.cpp
   cli/commands/env/doctor_command.cpp
+  cli/commands/env/schema_command.cpp
   cli/commands/env/setup_command.cpp
 )
 

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/reflet-cpp/reflet-buildtools/main/schemas/assets-manifest.schema.json",
+  "title": "Reflet Compiled Assets Manifest",
+  "description": "External JSON manifest emitted by `refletc embed <files|fonts|images> --manifest-out` and `refletc shader build`.",
+  "type": "object",
+  "required": ["schema", "kind", "namespace", "compression", "total_raw_bytes", "total_stored_bytes", "entries"],
+  "properties": {
+    "schema": { "type": "string", "const": "reflet-assets-v1" },
+    "kind": { "type": "string", "enum": ["shaders", "files", "fonts", "images"] },
+    "namespace": { "type": "string", "minLength": 1 },
+    "compression": { "type": "string", "enum": ["none", "lz4"] },
+    "strip_names": { "type": "boolean" },
+    "library": { "type": "string" },
+    "api": { "type": "string" },
+    "tier": { "type": "string" },
+    "quality": { "type": "string" },
+    "keepsync": { "type": "string" },
+    "total_raw_bytes": { "type": "integer", "minimum": 0 },
+    "total_stored_bytes": { "type": "integer", "minimum": 0 },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "kind"],
+        "properties": {
+          "id": { "type": "string", "pattern": "^0x[0-9a-f]{16}(ULL)?$" },
+          "kind": { "type": "string" },
+          "name": { "type": "string" },
+          "path": { "type": "string" },
+          "stage": { "type": "string" },
+          "backend": { "type": "string" },
+          "tier": { "type": "string" },
+          "raw_bytes": { "type": "integer", "minimum": 0 },
+          "stored_bytes": { "type": "integer", "minimum": 0 },
+          "codec": { "type": "string", "enum": ["none", "lz4"] },
+          "storage": { "type": "string", "enum": ["embedded", "fpak"] }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/reflet-cpp/reflet-buildtools/main/schemas/reflet-kit.toml.schema.json",
+  "title": "Reflet Kit Manifest (reflet-kit.toml)",
+  "description": "Metadata manifest placed at the root of an external or third-party Reflet kit repository.",
+  "type": "object",
+  "required": ["id"],
+  "properties": {
+    "schema": { "type": "integer", "const": 1 },
+    "id": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" },
+    "name": { "type": "string", "minLength": 1 },
+    "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-.][A-Za-z0-9.]+)?$" },
+    "kind": { "type": "string", "enum": ["external", "builtin"] },
+    "description": { "type": "string" },
+    "repo": { "type": "string" },
+    "cmake_target": { "type": "string" },
+    "cmake_package": { "type": "string" },
+    "headers_prefix": { "type": "string" },
+    "upstream": { "type": "string" },
+    "min_reflet_abi": { "type": "integer", "minimum": 0 },
+    "depends": { "type": "array", "items": { "type": "string" } }
+  }
+}

@@ -110,6 +110,22 @@ jobs:
           ASSET="refletc-${{ steps.ver.outputs.version }}-${{ matrix.plat }}.tar.gz"
           mkdir -p dist
           cp "build/${{ matrix.preset }}/bin/refletc${{ matrix.ext }}" dist/
+          case "${{ matrix.plat }}" in
+            linux-x64) TOOL_OS="linux" ;;
+            macos-x64) TOOL_OS="macos" ;;
+            *) TOOL_OS="" ;;
+          esac
+          if [ -n "${TOOL_OS}" ]; then
+            for tool in shaderc msdf-atlas-gen; do
+              SRC="bin/${tool}/${TOOL_OS}/${tool}"
+              if [ -f "${SRC}" ]; then
+                cp "${SRC}" dist/
+                cp "${SRC}" "${tool}-${{ matrix.plat }}"
+                chmod +x "${tool}-${{ matrix.plat }}"
+                sha256sum "${tool}-${{ matrix.plat }}" > "${tool}-${{ matrix.plat }}.sha256"
+              fi
+            done
+          fi
           cp LICENSE README.md dist/
           tar -czf "${ASSET}" -C dist .
           sha256sum "${ASSET}" > "${ASSET}.sha256"
@@ -121,6 +137,16 @@ jobs:
           $asset = "refletc-${{ steps.ver.outputs.version }}-${{ matrix.plat }}.zip"
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item "build/${{ matrix.preset }}/bin/refletc${{ matrix.ext }}" dist/
+          foreach ($tool in @("shaderc", "msdf-atlas-gen")) {
+            $src = "bin/$tool/win32/$tool.exe"
+            if (Test-Path $src) {
+              Copy-Item $src dist/
+              $standalone = "$tool-${{ matrix.plat }}.exe"
+              Copy-Item $src $standalone
+              $thash = (Get-FileHash $standalone -Algorithm SHA256).Hash.ToLower()
+              "$thash  $standalone" | Out-File -Encoding ascii "$standalone.sha256"
+            }
+          }
           Copy-Item LICENSE, README.md dist/
           Compress-Archive -Path dist/* -DestinationPath $asset -Force
           $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLower()
@@ -135,6 +161,8 @@ jobs:
             *.tar.gz.sha256
             *.zip
             *.zip.sha256
+            shaderc-*
+            msdf-atlas-gen-*
 
   build-cli:
     name: Build (reflet-${{ matrix.plat }})

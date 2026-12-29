@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/reflet-cpp/reflet-buildtools/main/schemas/release.schema.json",
+  "title": "Reflet Base Release Metadata (release.json)",
+  "description": "Release manifest written by `reflet release create` alongside `base.fpak`.",
+  "type": "object",
+  "required": [
+    "version",
+    "channel",
+    "base_fpak",
+    "base_release_sha256",
+    "engine_abi",
+    "kit_abi",
+    "design_schema_hash",
+    "ui_schema_hash",
+    "host_api_table_hash",
+    "channel_hash",
+    "created_utc",
+    "base_fpak_size"
+  ],
+  "properties": {
+    "version": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([-.][A-Za-z0-9.]+)?$" },
+    "channel": { "type": "string", "minLength": 1 },
+    "base_fpak": { "type": "string", "minLength": 1 },
+    "base_release_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "engine_abi": { "type": "integer", "minimum": 0 },
+    "kit_abi": { "type": "integer", "minimum": 0 },
+    "design_schema_hash": { "type": "integer", "minimum": 0 },
+    "ui_schema_hash": { "type": "integer", "minimum": 0 },
+    "host_api_table_hash": { "type": "integer", "minimum": 0 },
+    "channel_hash": { "type": "integer", "minimum": 0 },
+    "created_utc": { "type": "integer", "minimum": 0 },
+    "base_fpak_size": { "type": "integer", "minimum": 0 },
+    "ed25519_public_key": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "base_release_ed25519_sig": { "type": "string", "pattern": "^[0-9a-f]{128}$" }
+  }
+}

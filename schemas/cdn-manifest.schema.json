@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/reflet-cpp/reflet-buildtools/main/schemas/cdn-manifest.schema.json",
+  "title": "Reflet Static CDN OTA Manifest (manifest.json)",
+  "description": "Signed static CDN manifest written by `reflet patch publish --static-out` and `reflet patch rollback --static-rollback`.",
+  "type": "object",
+  "required": ["schema", "app_id", "channel", "updated_at", "releases"],
+  "properties": {
+    "schema": { "type": "integer", "const": 1 },
+    "app_id": { "type": "string", "minLength": 1 },
+    "channel": { "type": "string", "minLength": 1 },
+    "updated_at": { "type": "string", "minLength": 1 },
+    "min_supported_release_version": { "type": "string" },
+    "force_update_url": { "type": "string" },
+    "releases": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "required": ["rolled_back_patch_numbers", "patches"],
+          "properties": {
+            "rolled_back_patch_numbers": {
+              "type": "array",
+              "items": { "type": "integer", "minimum": 0 }
+            },
+            "patches": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": ["number", "url", "sha256", "size", "compression", "rollout_pct"],
+                "properties": {
+                  "number": { "type": "integer", "minimum": 0 },
+                  "url": { "type": "string", "minLength": 1 },
+                  "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+                  "size": { "type": "integer", "minimum": 0 },
+                  "compression": { "type": "string" },
+                  "rollout_pct": { "type": "integer", "minimum": 0, "maximum": 100 }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

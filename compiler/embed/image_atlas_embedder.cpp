@@ -2,6 +2,7 @@
 
 #include "compiler/embed/image_dimensions.h"
 #include "compiler/util/fs_util.h"
+#include "compiler/util/schema_registry.h"
 #include "compiler/util/template_render.h"
 
 #include <stb_rect_pack.h>
@@ -295,7 +296,7 @@ namespace reflet::compiler {
 
     if (!opts.manifest_out.empty()) {
       nlohmann::json manifest = {
-          {"schema", "reflet-assets-v1"},       {"kind", "images"},
+          {"schema", assetsManifestSchema()},   {"kind", "images"},
           {"namespace", opts.var_namespace},    {"compression", use_lz4 ? "lz4" : "none"},
           {"strip_names", opts.strip_names},    {"total_raw_bytes", total_raw},
           {"total_stored_bytes", total_stored}, {"entries", std::move(manifest_entries)},
