@@ -57,7 +57,7 @@ compiler/                 refletc_base + refletc executable
 cli/                      reflet_cli_base + reflet executable
   main.cpp                CLI11 command tree and option wiring
   base/
-    version.h             kCliVersion ("1.0.1")
+    version.h             kCliVersion ("1.0.2")
     cli_context.{h,cpp}   Reflet root discovery and toml++ loader
   ota/
     patch_format.{h,cpp}  .rpatch helpers on shared ota_wire.h and fpak

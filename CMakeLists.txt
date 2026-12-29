@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(reflet-buildtools VERSION 1.0.1 LANGUAGES C CXX)
+project(reflet-buildtools VERSION 1.0.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -33,6 +33,10 @@ if(REFLET_STATIC_FPAK_DEPS)
   set(CMAKE_DISABLE_FIND_PACKAGE_PkgConfig ON CACHE BOOL "" FORCE)
   set(FPAK_ALLOW_FETCHCONTENT ON CACHE BOOL "" FORCE)
   set(FPAK_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  if(MSVC)
+    # aws-lc ASM_NASM .asm sources conflict with zstd's project(... ASM) under CMake 4.x CMP0194 on MSVC.
+    set(OPENSSL_NO_ASM ON CACHE BOOL "" FORCE)
+  endif()
 endif()
 
 # 4-tier zero-conflict dependency cascade:

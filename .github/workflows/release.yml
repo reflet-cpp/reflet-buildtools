@@ -389,6 +389,11 @@ jobs:
             android/runtime/build/distributions/*-central-bundle.zip \
             android/gradle-plugin/build/distributions/*-central-bundle.zip; do
             NAME="$(basename "${bundle}" .zip)"
+            POM_PATH="$(unzip -Z1 "${bundle}" | grep '\.pom$' | head -n1)"
+            if [[ -n "${POM_PATH}" ]] && curl -fsSI "https://repo1.maven.org/maven2/${POM_PATH}" >/dev/null 2>&1; then
+              echo "Already published on Maven Central (${POM_PATH}); skipping upload."
+              continue
+            fi
             echo "Uploading ${NAME} to Sonatype Central Portal..."
             RESPONSE="$(mktemp)"
             HTTP_CODE="$(curl -sS -o "${RESPONSE}" -w '%{http_code}' -X POST \
