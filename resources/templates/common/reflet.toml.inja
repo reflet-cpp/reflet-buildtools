@@ -1,4 +1,6 @@
 #:schema https://raw.githubusercontent.com/reflet-cpp/reflet-buildtools/main/schemas/reflet.toml.schema.json
+schema_version = {{ schema_version }}
+
 [project]
 name = "{{ project_name }}"
 version = "0.1.0"
@@ -9,6 +11,8 @@ app_id = "{{ app_id }}"
 platforms = [{% for p in platforms %}{% if not loop.is_first %}, {% endif %}"{{ p }}"{% endfor %}]
 
 [engine]
+version = "{{ engine_version }}"
+ref = "{{ engine_ref }}"
 standard = "26"
 backend = ["ALL"]
 strip_unused = true
@@ -24,15 +28,30 @@ blur_quality = "FAST"
 #   REFLET_ENABLE_COLOR_EMOJI (ON), REFLET_ENABLE_PNG (ON), REFLET_ENABLE_JPEG (ON),
 #   REFLET_MATERIAL_VECTOR_ICON_FALLBACK (ON), REFLET_VFX_ENABLE_GAUSSIAN_BLUR (ON),
 #   REFLET_VFX_ENABLE_BOX_BLUR (ON).
+{% if toolchain_storage == "project" %}
+
+[toolchain]
+storage = "project"
+cache_dir = "{{ toolchain_cache_dir }}"
+{% endif %}
 
 [kits]
 source = "{{ kit_source }}"
 enabled = [{% if length(kits) == 0 %}"NONE"{% else %}{% for k in kits %}{% if not loop.is_first %}, {% endif %}"{{ k }}"{% endfor %}{% endif %}]
+
+# Optional third-party C++ dependencies (synced into `reflet.deps.cmake`):
+# [[dependencies]]
+# name = "fmt"
+# source = "git" # local | submodule | git | find_package
+# repo = "https://github.com/fmtlib/fmt.git"
+# ref = "11.0.2"
+# cmake_target = "fmt::fmt"
 {% if has_android %}
 
 [android]
 min_sdk = 24
 abis = ["arm64-v8a"]
+activity_class = "{{ android_activity_class }}"
 {% endif %}
 {% if has_material %}
 

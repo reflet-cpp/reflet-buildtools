@@ -14,6 +14,10 @@ namespace reflet::cli {
 
   struct ToolchainToolEntry {
     std::string id{};
+    std::string version{};
+    std::string archive_format{"raw"};  ///< "raw", "tar.gz", "zip", or "platform_archive"
+    std::string asset_template{};
+    std::string install_layout{"bin"};  ///< "bin" or "versioned_tools"
     std::string purpose{};
     std::string release_url{};
     std::string download_base{};
@@ -22,8 +26,22 @@ namespace reflet::cli {
     std::string hint_windows{};
   };
 
+  struct EngineVersionsInfo {
+    std::string engine_version{};
+    std::string engine_suffix{};
+    std::string engine_full{};
+    std::string engine_tag{};
+    std::string android_group{"dev.reflet"};
+    std::string android_version{};
+    std::string refletc_version{};
+    std::string keepsync_version{};
+  };
+
   struct ToolchainCatalog {
+    int schema_version{1};
     std::string engine_repo{};
+    std::string engine_version{};
+    std::string engine_tag{};
     std::vector<ToolchainToolEntry> tools{};
     std::string gradle_current_api{};
     std::string gradle_dist_template{};
@@ -61,6 +79,9 @@ namespace reflet::cli {
   [[nodiscard]] bool loadToolchainCatalog(const CliContext& ctx,
                                           ToolchainCatalog& out_catalog,
                                           bool force_refresh = false);
+
+  /// @brief Loads `<reflet_root>/versions.json` (single source of truth) if present.
+  [[nodiscard]] bool loadEngineVersionsJson(const std::filesystem::path& reflet_root, EngineVersionsInfo& out_info);
 
   /// @brief Resolves latest stable Gradle, AGP, and Kotlin versions (live APIs -> 24h cache -> installed fallback).
   [[nodiscard]] AndroidToolchainVersions resolveAndroidToolchainVersions(const CliContext& ctx,

@@ -52,6 +52,18 @@ namespace reflet::compiler {
     return embedded_schemas::kFpatchManifestSchemaVersion;
   }
 
+  int projectTomlSchemaVersion() noexcept {
+    return embedded_schemas::kProjectTomlSchemaVersion;
+  }
+
+  int lockfileSchemaVersion() noexcept {
+    return embedded_schemas::kLockfileSchemaVersion;
+  }
+
+  int versionsSchemaVersion() noexcept {
+    return embedded_schemas::kVersionsSchemaVersion;
+  }
+
   std::vector<SchemaDescriptor> listSchemas() {
     std::vector<SchemaDescriptor> out;
     const auto entries = embedded_schemas::all();

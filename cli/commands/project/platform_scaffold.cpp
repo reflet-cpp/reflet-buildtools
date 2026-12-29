@@ -357,6 +357,12 @@ namespace reflet::cli {
           {"version_code", std::max(1, opts.version_code)},
           {"ota", opts.ota},
           {"shader_auto_prune", opts.shader_auto_prune},
+          {"toolchain_storage", (toLowerAscii(opts.toolchain_storage) == "project") ? "project" : "global"},
+          {"toolchain_cache_dir",
+           replaceAll(opts.toolchain_cache_dir.empty() ? ".reflet" : opts.toolchain_cache_dir, "\\", "/")},
+          {"android_activity_class", opts.android_activity_class.empty()
+                                         ? std::string("dev/reflet/runtime/RefletActivity")
+                                         : opts.android_activity_class},
           {"has_icon", android_has_icon},
           {"enable_predictive_back", opts.android_predictive_back},
           {"supports_pip", opts.android_supports_pip},
@@ -396,6 +402,23 @@ namespace reflet::cli {
                }
              }
              return std::string("../../reflet/reflet_platform/backends/android/runtime");
+           }()},
+          {"reflet_android_gradle_plugin_dir",
+           [&]() {
+             if (!opts.reflet_android_gradle_plugin_dir.empty()) {
+               return opts.reflet_android_gradle_plugin_dir;
+             }
+             if (const auto root = CliContext{}.resolveRefletRoot()) {
+               const fs::path gp = *root / "reflet_platform" / "backends" / "android" / "gradle-plugin";
+               std::error_code rec;
+               if (fs::is_directory(gp, rec) && !rec) {
+                 const fs::path rel = fs::relative(gp, project_dir / "android", rec);
+                 if (!rec && !rel.empty() && !rel.is_absolute()) {
+                   return pathToGenericUtf8(rel);
+                 }
+               }
+             }
+             return std::string("../../reflet/reflet_platform/backends/android/gradle-plugin");
            }()},
       };
 

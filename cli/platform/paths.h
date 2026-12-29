@@ -49,6 +49,12 @@ namespace reflet::cli {
   [[nodiscard]] std::filesystem::path homeDir() noexcept;
   [[nodiscard]] std::filesystem::path cacheDir() noexcept;
   [[nodiscard]] std::filesystem::path refletCacheDir() noexcept;
+  void setActiveRefletCacheDir(std::filesystem::path dir) noexcept;
+  void clearActiveRefletCacheDir() noexcept;
+  [[nodiscard]] bool hasActiveRefletCacheDirOverride() noexcept;
+  /// @brief Reads `[toolchain]` from `project_dir/reflet.toml` and activates project-local cache when `storage =
+  /// "project"`.
+  void activateProjectCacheFromToml(const std::filesystem::path& project_dir) noexcept;
   [[nodiscard]] std::filesystem::path configDir() noexcept;
   [[nodiscard]] std::filesystem::path executablePath() noexcept;
 

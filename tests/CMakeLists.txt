@@ -95,6 +95,7 @@ add_executable(reflet_cli_tests
   cli/assets/test_fonts.cpp
   cli/assets/test_icons.cpp
   cli/commands/test_project_and_scaffold.cpp
+  cli/commands/test_migration_deps_hermetic.cpp
   cli/commands/test_build_dev_package.cpp
   cli/commands/test_cli_smoke.cpp
   cli/github/test_registry_and_kits.cpp

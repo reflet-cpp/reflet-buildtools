@@ -286,8 +286,12 @@ add_library(reflet_cli_base STATIC
   cli/assets/icons/icon_scanner.cpp
   cli/commands/project/create_command.cpp
   cli/commands/project/config_command.cpp
+  cli/commands/project/migrate_command.cpp
+  cli/commands/project/upgrade_command.cpp
   cli/commands/project/platform_command.cpp
   cli/commands/project/platform_scaffold.cpp
+  cli/config/lockfile.cpp
+  cli/config/schema_migration.cpp
   cli/commands/build/build_command.cpp
   cli/commands/build/dev_command.cpp
   cli/commands/build/package_command.cpp

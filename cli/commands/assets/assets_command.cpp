@@ -346,12 +346,12 @@ namespace reflet::cli {
     }
     const bool strip_unused = doc.at_path("engine.strip_unused").value_or(true);
 
-    const fs::path base_cache = cacheDir();
+    const fs::path base_cache = refletCacheDir();
     if (base_cache.empty()) {
-      err_out = "Unable to resolve cache directory for kit symbol fonts.";
+      err_out = "Unable to resolve Reflet cache directory for kit symbol fonts.";
       return false;
     }
-    const fs::path cache_assets_dir = base_cache / "reflet" / "kits" / "material" / "assets";
+    const fs::path cache_assets_dir = base_cache / "kits" / "material" / "assets";
     const std::string base_name = "MaterialSymbols" + style + "[FILL,GRAD,opsz,wght]";
     const fs::path cached_ttf = cache_assets_dir / (base_name + ".ttf");
     const fs::path cached_cp = cache_assets_dir / (base_name + ".codepoints");

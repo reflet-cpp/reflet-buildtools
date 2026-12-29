@@ -1,6 +1,7 @@
 #include "cli/commands/env/doctor_command.h"
 
 #include "cli/commands/project/config_command.h"
+#include "cli/config/schema_migration.h"
 #include "cli/github/auth/auth.h"
 #include "cli/github/release/toolchain_versions.h"
 #include "cli/platform/paths.h"
@@ -129,8 +130,9 @@ namespace reflet::cli {
                          "Pass --reflet-root, set REFLET_ROOT, or place reflet-buildtools next to a Reflet checkout."});
         }
 
-        if (const fs::path cdir = cacheDir(); !cdir.empty()) {
-          out.push_back({g, "Tool cache dir", CheckStatus::Ok, pathToUtf8(cdir / "reflet" / "bin"), {}, ""});
+        if (const fs::path rcdir = refletCacheDir(); !rcdir.empty()) {
+          const std::string mode = hasActiveRefletCacheDirOverride() ? "project-local/override" : "global";
+          out.push_back({g, "Tool cache dir", CheckStatus::Ok, pathToUtf8(rcdir) + " (" + mode + ")", {}, ""});
         }
       }
 
@@ -571,33 +573,75 @@ namespace reflet::cli {
                          installHintFor("curl")});
         }
 
-        if (const auto rtool = ctx.findTool("refletc")) {
-          const std::string ver = probeVersion(*rtool, {"--version"});
-          out.push_back({g, "refletc", CheckStatus::Ok, ver.empty() ? "installed" : ver, {pathToUtf8(*rtool)}, ""});
-        } else {
-          out.push_back(
-              {g,
-               "refletc",
-               CheckStatus::Warn,
-               "refletc not found in REFLET_CACHE_DIR/tools or PATH",
-               {},
-               "Optional: download prebuilt refletc from GitHub Releases into "
-               "REFLET_CACHE_DIR/tools/refletc/<version>/<platform>/ or build with -DREFLET_BUILD_COMPILER_ONLY=ON."});
+        ToolchainCatalog tc_cat;
+        (void)loadToolchainCatalog(ctx, tc_cat, false);
+        EngineVersionsInfo eng_ver;
+        if (root) {
+          (void)loadEngineVersionsJson(*root, eng_ver);
         }
+        auto extractSemver = [](std::string_view s) -> std::string {
+          std::size_t i = 0;
+          while (i < s.size()) {
+            if (std::isdigit(static_cast<unsigned char>(s[i]))) {
+              const std::size_t start = i;
+              int dots = 0;
+              while (i < s.size() && (std::isdigit(static_cast<unsigned char>(s[i])) || s[i] == '.')) {
+                if (s[i] == '.') {
+                  ++dots;
+                }
+                ++i;
+              }
+              std::string_view cand = s.substr(start, i - start);
+              while (!cand.empty() && cand.back() == '.') {
+                cand.remove_suffix(1);
+                --dots;
+              }
+              if (dots >= 2) {
+                return std::string(cand);
+              }
+            } else {
+              ++i;
+            }
+          }
+          return {};
+        };
 
-        if (const auto keepsync = ctx.findTool("keepsync")) {
-          const std::string ver = probeVersion(*keepsync, {"--version"});
-          out.push_back({g, "keepsync", CheckStatus::Ok, ver.empty() ? "installed" : ver, {pathToUtf8(*keepsync)}, ""});
-        } else {
-          out.push_back(
-              {g,
-               "keepsync",
-               CheckStatus::Warn,
-               "keepsync not found in REFLET_CACHE_DIR/tools or PATH",
-               {},
-               "Optional: download KeepSync from GitHub Releases into "
-               "REFLET_CACHE_DIR/tools/keepsync/<version>/<platform>/ for post-link JNI/R8 and shader auto-pruning."});
-        }
+        auto checkVersionedTool = [&](const std::string& name, const std::optional<fs::path>& exe,
+                                      const std::string& expected, const std::string& missing_hint) {
+          if (!exe) {
+            out.push_back(
+                {g, name, CheckStatus::Warn, name + " not found in REFLET_CACHE_DIR/tools or PATH", {}, missing_hint});
+            return;
+          }
+          const std::string raw_ver = probeVersion(*exe, {"--version"});
+          const std::string detected = extractSemver(raw_ver);
+          if (!expected.empty() && !detected.empty() && detected != expected) {
+            out.push_back({g,
+                           name,
+                           CheckStatus::Warn,
+                           detected + " (expected " + expected + ")",
+                           {pathToUtf8(*exe)},
+                           "Run `reflet setup --tool " + name + " --force-update` to align versions."});
+          } else {
+            out.push_back({g, name, CheckStatus::Ok, raw_ver.empty() ? "installed" : raw_ver, {pathToUtf8(*exe)}, ""});
+          }
+        };
+
+        const std::string exp_refletc = !eng_ver.refletc_version.empty()
+                                            ? eng_ver.refletc_version
+                                            : (tc_cat.findTool("refletc") ? tc_cat.findTool("refletc")->version : "");
+        const std::string exp_keepsync =
+            !eng_ver.keepsync_version.empty()
+                ? eng_ver.keepsync_version
+                : (tc_cat.findTool("keepsync") ? tc_cat.findTool("keepsync")->version : "");
+
+        checkVersionedTool("refletc", ctx.findTool("refletc"), exp_refletc,
+                           "Optional: run `reflet setup --tool refletc` or download prebuilt refletc into "
+                           "REFLET_CACHE_DIR/tools/refletc/<version>/<platform>/.");
+        checkVersionedTool(
+            "keepsync", ctx.findTool("keepsync"), exp_keepsync,
+            "Optional: run `reflet setup --tool keepsync` or download KeepSync into "
+            "REFLET_CACHE_DIR/tools/keepsync/<version>/<platform>/ for post-link JNI/R8 and shader auto-pruning.");
 
         if (const auto traceql = ctx.findTool("traceql")) {
           out.push_back({g, "traceql", CheckStatus::Ok, pathToUtf8(*traceql), {}, ""});
@@ -643,6 +687,17 @@ namespace reflet::cli {
           toml::table doc;
           std::string terr;
           if (loadTomlFile(toml_path, doc, terr)) {
+            const SchemaInspectionReport srep = inspectProjectSchema(doc, fs::current_path(tec));
+            for (const auto& d : srep.diagnostics) {
+              if (d.severity != SchemaDiagnosticSeverity::Info) {
+                out.push_back({"Project Schema",
+                               d.key_path,
+                               CheckStatus::Warn,
+                               d.message,
+                               {},
+                               "Run `reflet migrate` to upgrade reflet.toml."});
+              }
+            }
             bool material_enabled = false;
             if (const auto* arr = doc.at_path("kits.enabled").as_array()) {
               for (const auto& elem : *arr) {
@@ -660,7 +715,7 @@ namespace reflet::cli {
               const std::string sl = toLowerAscii(style);
               style = (sl == "outlined") ? "Outlined" : ((sl == "sharp") ? "Sharp" : "Rounded");
               const fs::path dst_ttf = fs::path("assets") / "fonts" / ("MaterialSymbols" + style + ".ttf");
-              const fs::path cache_ttf = cacheDir() / "reflet" / "kits" / "material" / "assets" /
+              const fs::path cache_ttf = refletCacheDir() / "kits" / "material" / "assets" /
                                          ("MaterialSymbols" + style + "[FILL,GRAD,opsz,wght].ttf");
               if (fs::is_regular_file(dst_ttf, tec) && !tec) {
                 out.push_back(

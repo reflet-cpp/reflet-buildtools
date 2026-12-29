@@ -1,0 +1,59 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://raw.githubusercontent.com/reflet-cpp/reflet-buildtools/main/schemas/versions.schema.json",
+  "title": "Reflet Engine Versions Manifest (versions.json)",
+  "description": "Single source of truth for Reflet engine version, Android AAR/Gradle plugin coordinates, companion tool versions/SHA-256 checksums, and lazy dependency git refs.",
+  "type": "object",
+  "required": ["schema_version", "engine", "tools"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "engine": {
+      "type": "object",
+      "required": ["version", "full", "tag"],
+      "properties": {
+        "version": { "type": "string" },
+        "suffix": { "type": "string" },
+        "full": { "type": "string" },
+        "tag": { "type": "string" }
+      }
+    },
+    "android": {
+      "type": "object",
+      "properties": {
+        "group": { "type": "string" },
+        "artifact": { "type": "string" },
+        "plugin_id": { "type": "string" },
+        "plugin_artifact": { "type": "string" },
+        "version": { "type": "string" },
+        "compile_sdk": { "type": "integer", "minimum": 21 },
+        "min_sdk": { "type": "integer", "minimum": 21 }
+      }
+    },
+    "tools": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["version", "repo"],
+        "properties": {
+          "version": { "type": "string" },
+          "repo": { "type": "string" },
+          "sha256": {
+            "type": "object",
+            "additionalProperties": { "type": "string" }
+          }
+        }
+      }
+    },
+    "deps": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["repo", "tag"],
+        "properties": {
+          "repo": { "type": "string" },
+          "tag": { "type": "string" }
+        }
+      }
+    }
+  }
+}

@@ -93,7 +93,7 @@ namespace {
                 multi_gradle->find("isMinifyEnabled = true") != std::string::npos &&
                 multi_gradle->find("c++_static") != std::string::npos &&
                 multi_gradle->find("vcsInfo { include = false }") != std::string::npos &&
-                multi_gradle->find("reflet-jni-r8-sync.gradle.kts") != std::string::npos);
+                multi_gradle->find("id(\"dev.reflet.android\")") != std::string::npos);
     EXPECT_FALSE(fs::exists(multi / "android" / "app" / "src" / "main" / "java" / "dev" / "reflet" / "runtime" /
                             "RefletActivity.kt"));
     EXPECT_FALSE(fs::exists(multi / "src" / "android_bridge.cpp"));
@@ -161,7 +161,7 @@ namespace {
     EXPECT_TRUE(single_gradle.has_value() && single_gradle->find("dev.reflet:reflet-android:") != std::string::npos &&
                 single_gradle->find("c++_static") != std::string::npos &&
                 single_gradle->find("vcsInfo { include = false }") != std::string::npos &&
-                single_gradle->find("reflet-jni-r8-sync.gradle.kts") != std::string::npos);
+                single_gradle->find("id(\"dev.reflet.android\")") != std::string::npos);
     EXPECT_FALSE(fs::exists(single / "android" / "app" / "src" / "main" / "java" / "dev" / "reflet" / "runtime" /
                             "RefletActivity.kt"));
     EXPECT_FALSE(fs::exists(single / "src" / "android_bridge.cpp"));

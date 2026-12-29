@@ -195,7 +195,7 @@ namespace reflet::cli {
       sopts.emit_header = "assets/stripped/reflet_used_icons.h";
       if (sopts.icons_font.empty()) {
         const fs::path cached_rounded =
-            cacheDir() / "reflet" / "kits" / "material" / "assets" / "MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf";
+            refletCacheDir() / "kits" / "material" / "assets" / "MaterialSymbolsRounded[FILL,GRAD,opsz,wght].ttf";
         if (fs::is_regular_file(cached_rounded, ec) && !ec) {
           sopts.icons_font = pathToUtf8(cached_rounded);
         }

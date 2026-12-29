@@ -31,6 +31,10 @@ namespace reflet::cli {
     int version_code{1};
     bool ota{false};
     bool shader_auto_prune{false};
+    std::string toolchain_storage{"global"};
+    std::string toolchain_cache_dir{".reflet"};
+    std::string android_activity_class{"dev/reflet/runtime/RefletActivity"};
+    std::string reflet_android_gradle_plugin_dir{};
     std::string gradle_version{};
     std::string gradle_download_url{};
     std::string agp_version{};

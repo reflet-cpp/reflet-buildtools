@@ -4,6 +4,7 @@ plugins {
 {% if not agp_builtin_kotlin %}
   id("org.jetbrains.kotlin.android")
 {% endif %}
+  id("dev.reflet.android")
   // <<< reflet:managed:plugins <<<
 }
 
@@ -29,7 +30,12 @@ android {
     // <<< reflet:managed:app_identity <<<
     externalNativeBuild {
       cmake {
-        arguments += listOf("-DANDROID_STL=c++_static")
+        val cmakeArgs = mutableListOf("-DANDROID_STL=c++_static")
+        val cacheProp = (findProperty("reflet.cacheDir") as? String)?.takeIf { it.isNotBlank() }
+        if (cacheProp != null) {
+          cmakeArgs += "-DREFLET_CACHE_DIR=${rootProject.file(cacheProp).absolutePath}"
+        }
+        arguments += cmakeArgs
       }
     }
   }
@@ -120,15 +126,15 @@ android {
 {% endif %}
 }
 
-dependencies {
-  implementation("dev.reflet:reflet-android:{{ reflet_version }}")
+refletAndroid {
+  jniActivityClass.set("{{ android_activity_class }}")
+  val rtDir = rootProject.file("{{ reflet_android_runtime_dir }}").toPath().normalize().toFile()
+    .parentFile?.parentFile?.parentFile?.parentFile
+  if (rtDir != null && rtDir.isDirectory) {
+    refletRootDir.set(rtDir)
+  }
 }
 
-// Sync R8 keep rules with surviving REFLET_JNI_KEEP markers in linked native libraries (uses KeepSync if installed, Kotlin fallback otherwise).
-val refletRoot = rootProject.file("{{ reflet_android_runtime_dir }}").toPath().normalize().toFile()
-  .parentFile?.parentFile?.parentFile?.parentFile
-val syncScript = refletRoot?.resolve("reflet_platform/backends/android/runtime/reflet-jni-r8-sync.gradle.kts")
-if (syncScript != null && syncScript.exists() && refletRoot != null) {
-  extra["refletRootDir"] = refletRoot.absolutePath
-  apply(from = syncScript)
+dependencies {
+  implementation("dev.reflet:reflet-android:{{ reflet_version }}")
 }

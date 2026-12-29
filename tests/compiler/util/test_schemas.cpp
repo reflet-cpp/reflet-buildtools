@@ -37,6 +37,9 @@ namespace reflet::compiler {
       EXPECT_EQ(upstreamSchemaVersion(), 2);
       EXPECT_EQ(cdnManifestSchemaVersion(), 1);
       EXPECT_EQ(fpatchManifestSchemaVersion(), 1);
+      EXPECT_EQ(projectTomlSchemaVersion(), 2);
+      EXPECT_EQ(lockfileSchemaVersion(), 1);
+      EXPECT_EQ(versionsSchemaVersion(), 1);
     }
 
     TEST(SchemaRegistryTest, LoadByStemAndFilename) {

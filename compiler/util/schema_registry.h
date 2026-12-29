@@ -23,6 +23,9 @@ namespace reflet::compiler {
   [[nodiscard]] int upstreamSchemaVersion() noexcept;
   [[nodiscard]] int cdnManifestSchemaVersion() noexcept;
   [[nodiscard]] int fpatchManifestSchemaVersion() noexcept;
+  [[nodiscard]] int projectTomlSchemaVersion() noexcept;
+  [[nodiscard]] int lockfileSchemaVersion() noexcept;
+  [[nodiscard]] int versionsSchemaVersion() noexcept;
 
   /// @brief Lists all embedded JSON Schema definitions sorted by filename.
   [[nodiscard]] std::vector<SchemaDescriptor> listSchemas();

@@ -213,7 +213,35 @@ namespace reflet::cli {
 #endif
   }
 
+  namespace {
+    std::filesystem::path g_active_reflet_cache_dir;
+  }  // namespace
+
+  void setActiveRefletCacheDir(std::filesystem::path dir) noexcept {
+    try {
+      if (dir.empty()) {
+        g_active_reflet_cache_dir.clear();
+        return;
+      }
+      std::error_code ec;
+      const fs::path abs = fs::weakly_canonical(dir, ec);
+      g_active_reflet_cache_dir = ec ? std::move(dir) : abs;
+    } catch (...) {
+    }
+  }
+
+  void clearActiveRefletCacheDir() noexcept {
+    g_active_reflet_cache_dir.clear();
+  }
+
+  bool hasActiveRefletCacheDirOverride() noexcept {
+    return !g_active_reflet_cache_dir.empty() || !getEnvVar("REFLET_CACHE_DIR").empty();
+  }
+
   std::filesystem::path refletCacheDir() noexcept {
+    if (!g_active_reflet_cache_dir.empty()) {
+      return g_active_reflet_cache_dir;
+    }
     const std::string env = getEnvVar("REFLET_CACHE_DIR");
     if (!env.empty()) {
 #if defined(_WIN32)
@@ -224,6 +252,63 @@ namespace reflet::cli {
     }
     const fs::path cdir = cacheDir();
     return cdir.empty() ? fs::path{} : (cdir / "reflet");
+  }
+
+  void activateProjectCacheFromToml(const std::filesystem::path& project_dir) noexcept {
+    if (!g_active_reflet_cache_dir.empty() || !getEnvVar("REFLET_CACHE_DIR").empty()) {
+      return;
+    }
+    try {
+      const fs::path toml_path = project_dir / "reflet.toml";
+      std::error_code ec;
+      if (!fs::is_regular_file(toml_path, ec) || ec) {
+        return;
+      }
+      const auto text = readAllText(toml_path);
+      if (!text) {
+        return;
+      }
+      // Lightweight scan so paths.cpp stays decoupled from heavy TOML parsing.
+      bool in_toolchain = false;
+      bool is_project_storage = false;
+      std::string cache_rel = ".reflet";
+      std::size_t pos = 0;
+      while (pos < text->size()) {
+        const std::size_t nl = text->find('\n', pos);
+        const std::size_t len = (nl == std::string::npos) ? (text->size() - pos) : (nl - pos);
+        std::string_view line = trimView(std::string_view(text->data() + pos, len));
+        pos = (nl == std::string::npos) ? text->size() : (nl + 1u);
+        if (line.empty() || line.front() == '#') {
+          continue;
+        }
+        if (line.front() == '[' && line.back() == ']') {
+          in_toolchain = (trimView(line.substr(1, line.size() - 2)) == "toolchain");
+          continue;
+        }
+        if (!in_toolchain) {
+          continue;
+        }
+        const std::size_t eq = line.find('=');
+        if (eq == std::string_view::npos) {
+          continue;
+        }
+        const std::string_view k = trimView(line.substr(0, eq));
+        std::string_view v = trimView(line.substr(eq + 1u));
+        if (v.size() >= 2 && ((v.front() == '"' && v.back() == '"') || (v.front() == '\'' && v.back() == '\''))) {
+          v = v.substr(1, v.size() - 2);
+        }
+        if (k == "storage" && toLowerAscii(v) == "project") {
+          is_project_storage = true;
+        } else if (k == "cache_dir" && !v.empty()) {
+          cache_rel.assign(v);
+        }
+      }
+      if (is_project_storage) {
+        const fs::path p(cache_rel);
+        setActiveRefletCacheDir(p.is_absolute() ? p : (project_dir / p));
+      }
+    } catch (...) {
+    }
   }
 
   std::filesystem::path configDir() noexcept {

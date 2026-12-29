@@ -2,7 +2,15 @@ pluginManagement {
   repositories {
     google()
     mavenCentral()
+    mavenLocal()
     gradlePluginPortal()
+  }
+  plugins {
+    id("dev.reflet.android") version "{{ reflet_version }}"
+  }
+  val refletGradlePlugin = file("{{ reflet_android_gradle_plugin_dir }}")
+  if (refletGradlePlugin.exists()) {
+    includeBuild(refletGradlePlugin)
   }
 }
 dependencyResolutionManagement {

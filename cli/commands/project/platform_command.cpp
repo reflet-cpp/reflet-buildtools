@@ -67,6 +67,11 @@ namespace reflet::cli {
       sopts.version_code = static_cast<int>(doc.at_path("project.version_code").value_or<int64_t>(1));
       sopts.ota = doc.at_path("patch.enabled").value_or(false);
       sopts.shader_auto_prune = doc.at_path("engine.shader_auto_prune").value_or(false);
+      sopts.toolchain_storage =
+          toLowerAscii(trimView(doc.at_path("toolchain.storage").value_or(std::string("global"))));
+      sopts.toolchain_cache_dir = doc.at_path("toolchain.cache_dir").value_or(std::string(".reflet"));
+      sopts.android_activity_class =
+          doc.at_path("android.activity_class").value_or(std::string("dev/reflet/runtime/RefletActivity"));
       sopts.android_min_sdk = static_cast<int>(doc.at_path("android.min_sdk").value_or<int64_t>(24));
       sopts.android_compile_sdk_override = static_cast<int>(doc.at_path("android.compile_sdk").value_or<int64_t>(0));
       sopts.android_target_sdk_override = static_cast<int>(doc.at_path("android.target_sdk").value_or<int64_t>(0));

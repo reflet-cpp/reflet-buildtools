@@ -13,7 +13,9 @@
 #include "cli/commands/ota/patch_command.h"
 #include "cli/commands/project/config_command.h"
 #include "cli/commands/project/create_command.h"
+#include "cli/commands/project/migrate_command.h"
 #include "cli/commands/project/platform_command.h"
+#include "cli/commands/project/upgrade_command.h"
 #include "cli/commands/registry/kit_command.h"
 #include "cli/github/release/publish_client.h"
 #include "cli/platform/paths.h"
@@ -60,8 +62,21 @@ int main(int argc, char** argv) {
   app.require_subcommand(1);
 
   reflet::cli::CliContext ctx;
+  std::string cli_cache_dir;
+  bool cli_local_cache = false;
   app.add_option("--reflet-root", ctx.explicit_reflet_root, "Path to the Reflet engine repository root");
+  app.add_option("--cache-dir", cli_cache_dir, "Override Reflet cache directory (hermetic/project-local mode)");
+  app.add_flag("--local-cache", cli_local_cache, "Use project-local ./.reflet cache directory instead of global cache");
   app.add_flag("-v,--verbose", ctx.verbose, "Enable verbose output");
+  app.parse_complete_callback([&]() {
+    if (!cli_cache_dir.empty()) {
+      reflet::cli::setActiveRefletCacheDir(cli_cache_dir);
+    } else if (cli_local_cache) {
+      reflet::cli::setActiveRefletCacheDir(std::filesystem::path(".") / ".reflet");
+    } else {
+      reflet::cli::activateProjectCacheFromToml(".");
+    }
+  });
   app.set_version_flag("-V,--version", std::string(reflet::cli::kCliName) + " " +
                                            std::string(reflet::cli::kCliVersion) + " (" +
                                            std::string(reflet::cli::hostOsName()) + "-" +
@@ -166,9 +181,11 @@ int main(int argc, char** argv) {
   {
     auto* cmd = app.add_subcommand("setup", "Download or inspect companion tools and SDK toolchains");
     cmd->add_option("--tool", setup_args.tool,
-                    "Tool to install/inspect: hb-subset | shaderc | msdf-atlas-gen | gradle | emsdk | android | all");
+                    "Tool to install/inspect: refletc | keepsync | hb-subset | shaderc | msdf-atlas-gen | gradle | "
+                    "emsdk | android | all");
     cmd->add_flag("--check", setup_args.check_only, "Only check presence without downloading");
-    cmd->add_flag("--update", setup_args.update, "Refresh latest versions and update installed toolchains");
+    cmd->add_flag("--update,--force-update", setup_args.update,
+                  "Refresh latest versions and update installed toolchains");
     cmd->callback([&]() {
       exit_code = reflet::cli::runSetupCommand(ctx, setup_args.tool, setup_args.check_only, setup_args.update);
     });
@@ -200,8 +217,18 @@ int main(int argc, char** argv) {
     cmd->add_option("--preset", create_opts.preset, "Material default preset: m2 | m3 | expressive")
         ->check(CLI::IsMember({"m2", "m3", "expressive"}));
     auto* kits_opt = cmd->add_option("--kits", create_opts.kits, "Kits to enable (comma-separated or repeatable)");
-    cmd->add_option("--kit-source", create_opts.kit_source, "Kit source: local | submodule | github")
-        ->check(CLI::IsMember({"local", "submodule", "github"}));
+    auto* kit_source_opt =
+        cmd->add_option("--kit-source", create_opts.kit_source, "Kit source: local | submodule | github")
+            ->check(CLI::IsMember({"local", "submodule", "github"}));
+    cmd->add_option("--toolchain-storage", create_opts.toolchain_storage,
+                    "Toolchain/cache storage: global | project (default: global)")
+        ->check(CLI::IsMember({"global", "project"}));
+    cmd->add_option("--cache-dir", create_opts.cache_dir,
+                    "Relative cache directory when --toolchain-storage project (default: .reflet)");
+    cmd->add_flag("--local-cache", create_opts.local_cache,
+                  "Store toolchain, tools, and fetched deps inside project .reflet/ (hermetic mode)");
+    cmd->add_flag("--init-submodules", create_opts.init_submodules,
+                  "Initialize git and add third_party/reflet submodule when --kit-source submodule");
     cmd->add_option("--assets", create_opts.assets_mode, "Asset mode: embedded | fpak | directory")
         ->check(CLI::IsMember({"embedded", "fpak", "directory"}));
     cmd->add_flag("--strip-fonts", create_opts.strip_fonts, "Add [assets.strip] and [assets.msdf] sections");
@@ -213,10 +240,36 @@ int main(int argc, char** argv) {
     cmd->add_option("--platforms", create_opts.platforms,
                     "Target platforms CSV: linux,windows,macos,android,web (aliases: desktop, mobile, all)");
     cmd->add_option("--org", create_opts.org, "Reverse-DNS organization identifier (default: com.example)");
-    cmd->callback([&, kits_opt]() {
+    cmd->callback([&, kits_opt, kit_source_opt]() {
       create_opts.kits_specified = kits_opt->count() > 0;
+      create_opts.kit_source_explicit = kit_source_opt->count() > 0;
       exit_code = reflet::cli::runCreateCommand(ctx, create_opts);
     });
+  }
+
+  // reflet migrate
+  reflet::cli::MigrateOptions migrate_opts;
+  {
+    auto* cmd =
+        app.add_subcommand("migrate", "Migrate reflet.toml to the latest schema version and remove deprecated keys");
+    cmd->add_option("--file", migrate_opts.toml_path, "Input reflet.toml path");
+    cmd->add_flag("--dry-run", migrate_opts.dry_run, "Show planned migration actions without modifying files");
+    cmd->add_option("--to", migrate_opts.target_version, "Target schema version (default: latest)");
+    cmd->callback([&]() { exit_code = reflet::cli::runMigrateCommand(ctx, migrate_opts); });
+  }
+
+  // reflet upgrade
+  reflet::cli::UpgradeOptions upgrade_opts;
+  {
+    auto* cmd = app.add_subcommand("upgrade", "Upgrade project schema, engine pin, kits, tools & platform scaffolds");
+    cmd->add_option("--file", upgrade_opts.toml_path, "Input reflet.toml path");
+    cmd->add_option("--engine", upgrade_opts.engine_version, "Target Reflet engine version/tag to pin");
+    cmd->add_flag("--kits", upgrade_opts.kits, "Refresh kit registry metadata");
+    cmd->add_flag("--tools", upgrade_opts.tools, "Check/upgrade companion tools (refletc, keepsync, shaderc, ...)");
+    cmd->add_flag("--platforms", upgrade_opts.platforms, "Update managed regions in platform scaffolds");
+    cmd->add_flag("--dry-run", upgrade_opts.dry_run, "Preview upgrades without writing changes");
+    cmd->add_flag("--offline", upgrade_opts.offline, "Skip network refreshes and downloads");
+    cmd->callback([&]() { exit_code = reflet::cli::runUpgradeCommand(ctx, upgrade_opts); });
   }
 
   // reflet config sync

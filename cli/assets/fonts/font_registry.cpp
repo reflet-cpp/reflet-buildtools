@@ -240,8 +240,8 @@ namespace reflet::cli {
     }
     if (const std::string v = getEnvVar("REFLET_FONT_CACHE_DIR"); !v.empty()) {
       opts.cache_dir = fs::path(v);
-    } else if (const fs::path cdir = cacheDir(); !cdir.empty()) {
-      opts.cache_dir = cdir / "reflet" / "fonts";
+    } else if (const fs::path cdir = refletCacheDir(); !cdir.empty()) {
+      opts.cache_dir = cdir / "fonts";
     }
     if (const std::string v = getEnvVar("REFLET_FONT_SOURCES_FILE"); !v.empty()) {
       opts.user_sources_file = fs::path(v);

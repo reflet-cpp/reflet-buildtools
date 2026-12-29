@@ -13,6 +13,11 @@ namespace reflet::cli {
                                     const std::filesystem::path& out_path,
                                     std::string& err_out);
 
+  /// @brief Generates `reflet.deps.cmake` (`reflet_project_deps` target) from `[[dependencies]]` in `reflet.toml`.
+  [[nodiscard]] bool syncDepsCmakeFile(const std::filesystem::path& toml_path,
+                                       const std::filesystem::path& out_path,
+                                       std::string& err_out);
+
   [[nodiscard]] int runConfigSyncCommand(const std::filesystem::path& toml_path, const std::filesystem::path& out_path);
 
 }  // namespace reflet::cli

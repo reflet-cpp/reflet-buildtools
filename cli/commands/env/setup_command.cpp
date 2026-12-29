@@ -29,27 +29,108 @@ namespace reflet::cli {
 #endif
     }
 
-    bool downloadToolBinary(const CliContext& ctx, const ToolchainToolEntry& spec, const fs::path& bin_dir) {
+    std::string extractNumericVersion(std::string_view text) {
+      std::size_t i = 0;
+      while (i < text.size()) {
+        if (std::isdigit(static_cast<unsigned char>(text[i]))) {
+          const std::size_t start = i;
+          int dots = 0;
+          while (i < text.size() && (std::isdigit(static_cast<unsigned char>(text[i])) || text[i] == '.')) {
+            if (text[i] == '.') {
+              ++dots;
+            }
+            ++i;
+          }
+          std::string_view cand = text.substr(start, i - start);
+          while (!cand.empty() && cand.back() == '.') {
+            cand.remove_suffix(1);
+            --dots;
+          }
+          if (dots >= 2) {
+            return std::string(cand);
+          }
+        } else {
+          ++i;
+        }
+      }
+      return {};
+    }
+
+    std::string probeToolVersion(const fs::path& exe) {
+      ProcessOptions opts;
+      opts.merge_stderr = true;
+      const ProcessResult res = runProcess({pathToUtf8(exe), "--version"}, opts);
+      if (!res.launched || res.exit_code != 0) {
+        return {};
+      }
+      return extractNumericVersion(res.stdout_text);
+    }
+
+    std::string resolveToolUrl(const ToolchainToolEntry& spec, std::string_view& out_ext) {
+      out_ext = "";
       if (spec.download_base.empty()) {
+        return {};
+      }
+      const std::string plat = std::string(hostOsName()) + "-" + std::string(hostArchName());
+      const std::string exe(exeSuffix());
+      std::string archive_ext;
+      if (spec.archive_format == "platform_archive") {
+        archive_ext = (hostOsName() == "windows") ? "zip" : "tar.gz";
+      } else if (spec.archive_format == "tar.gz" || spec.archive_format == "zip") {
+        archive_ext = spec.archive_format;
+      }
+      out_ext =
+          archive_ext.empty()
+              ? std::string_view("")
+              : std::string_view(spec.archive_format == "zip" ? "zip" : (hostOsName() == "windows" ? "zip" : "tar.gz"));
+
+      std::string base = spec.download_base;
+      while (!base.empty() && base.back() == '/') {
+        base.pop_back();
+      }
+      base = replaceAll(base, "{version}", spec.version);
+
+      std::string asset = spec.asset_template;
+      if (asset.empty()) {
+        asset = spec.id + "-" + std::string(hostOsName()) + "-" + std::string(hostArchName()) + exe;
+      } else {
+        asset = replaceAll(asset, "{version}", spec.version);
+        asset = replaceAll(asset, "{platform}", plat);
+        asset = replaceAll(asset, "{os}", hostOsName());
+        asset = replaceAll(asset, "{arch}", hostArchName());
+        asset = replaceAll(asset, "{ext}", archive_ext);
+        asset = replaceAll(asset, "{exe}", exe);
+      }
+      return base + "/" + asset;
+    }
+
+    bool downloadAndInstallTool(const CliContext& ctx,
+                                const ToolchainToolEntry& spec,
+                                const fs::path& cache_root,
+                                fs::path& out_installed) {
+      std::string_view ext_hint;
+      const std::string url = resolveToolUrl(spec, ext_hint);
+      if (url.empty()) {
         return false;
       }
       const auto curl = ctx.findTool("curl");
       if (!curl) {
         return false;
       }
-      const std::string ext(exeSuffix());
-      const std::string asset = spec.id + "-" + std::string(hostOsName()) + "-" + std::string(hostArchName()) + ext;
-      std::string base = spec.download_base;
-      while (!base.empty() && base.back() == '/') {
-        base.pop_back();
-      }
-      const std::string url = base + "/" + asset;
+
+      const std::string plat = std::string(hostOsName()) + "-" + std::string(hostArchName());
+      const std::string exe_name = spec.id + std::string(exeSuffix());
+      const bool is_archive = (spec.archive_format == "platform_archive" || spec.archive_format == "tar.gz" ||
+                               spec.archive_format == "zip");
+      const fs::path target_dir = (spec.install_layout == "versioned_tools" && !spec.version.empty())
+                                      ? (cache_root / "tools" / spec.id / spec.version / plat)
+                                      : (cache_root / "bin");
+      const fs::path dst = target_dir / exe_name;
 
       std::error_code ec;
-      fs::create_directories(bin_dir, ec);
-      const fs::path dst = bin_dir / (spec.id + ext);
+      fs::create_directories(target_dir, ec);
       fs::path tmp = dst;
-      tmp += ".tmp";
+      tmp += is_archive ? ".archive.tmp" : ".tmp";
 
       const GitHubAuthInfo auth = resolveGitHubToken();
       std::vector<std::string> cmd = {pathToUtf8(*curl), "-fsSL", "--retry", "2", "-o", pathToUtf8(tmp)};
@@ -64,16 +145,67 @@ namespace reflet::cli {
         fs::remove(tmp, rm_ec);
         return false;
       }
-      fs::rename(tmp, dst, ec);
+
+      if (!is_archive) {
+        fs::rename(tmp, dst, ec);
+        if (ec) {
+          std::error_code rm_ec;
+          fs::remove(tmp, rm_ec);
+          return false;
+        }
+#if !defined(_WIN32)
+        fs::permissions(dst, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec,
+                        fs::perm_options::add, ec);
+#endif
+        out_installed = dst;
+        return true;
+      }
+
+      const fs::path stage = target_dir / ".extract_tmp";
+      fs::remove_all(stage, ec);
+      fs::create_directories(stage, ec);
+      ProcessResult ex;
+      if (auto cmake = ctx.findTool("cmake")) {
+        ex = runProcess({pathToUtf8(*cmake), "-E", "tar", "xf", pathToUtf8(tmp)},
+                        ProcessOptions{.cwd = pathToUtf8(stage)});
+      } else if (url.ends_with(".zip")) {
+        ex = runProcess({"unzip", "-qo", pathToUtf8(tmp), "-d", pathToUtf8(stage)});
+      } else {
+        ex = runProcess({"tar", "-xzf", pathToUtf8(tmp), "-C", pathToUtf8(stage)});
+      }
+      std::error_code rm_ec;
+      fs::remove(tmp, rm_ec);
+      if (!ex.launched || ex.exit_code != 0) {
+        fs::remove_all(stage, rm_ec);
+        return false;
+      }
+
+      // Locate extracted executable (root or nested single directory).
+      fs::path extracted_exe;
+      for (const auto& entry : fs::recursive_directory_iterator(stage, ec)) {
+        if (ec) {
+          break;
+        }
+        std::error_code fec;
+        if (entry.is_regular_file(fec) && !fec && entry.path().filename() == exe_name) {
+          extracted_exe = entry.path();
+          break;
+        }
+      }
+      if (extracted_exe.empty()) {
+        fs::remove_all(stage, rm_ec);
+        return false;
+      }
+      fs::copy_file(extracted_exe, dst, fs::copy_options::overwrite_existing, ec);
+      fs::remove_all(stage, rm_ec);
       if (ec) {
-        std::error_code rm_ec;
-        fs::remove(tmp, rm_ec);
         return false;
       }
 #if !defined(_WIN32)
       fs::permissions(dst, fs::perms::owner_exec | fs::perms::group_exec | fs::perms::others_exec,
                       fs::perm_options::add, ec);
 #endif
+      out_installed = dst;
       return true;
     }
 
@@ -116,7 +248,7 @@ namespace reflet::cli {
         return false;
       }
 
-      const fs::path tools_dir = cacheDir() / "reflet" / "tools";
+      const fs::path tools_dir = refletCacheDir() / "tools";
       std::error_code ec;
       fs::create_directories(tools_dir, ec);
       fs::create_directories(bin_dir, ec);
@@ -195,7 +327,7 @@ namespace reflet::cli {
         std::fprintf(stderr, "ERROR: git is required to install Emscripten SDK (emsdk).\n");
         return false;
       }
-      const fs::path tools_dir = cacheDir() / "reflet" / "tools";
+      const fs::path tools_dir = refletCacheDir() / "tools";
       const fs::path emsdk_dir = tools_dir / "emsdk";
       std::error_code ec;
       fs::create_directories(tools_dir, ec);
@@ -334,8 +466,9 @@ namespace reflet::cli {
     bool matched_any = false;
     int missing = 0;
     const bool color = enableAnsiColors();
-    const fs::path bin_dir = cacheDir() / "reflet" / "bin";
-    std::printf("Reflet tool cache directory: %s\n", pathToUtf8(bin_dir).c_str());
+    const fs::path cache_root = refletCacheDir();
+    const fs::path bin_dir = cache_root / "bin";
+    std::printf("Reflet tool cache directory: %s\n", pathToUtf8(cache_root).c_str());
 
     ToolchainCatalog catalog;
     (void)loadToolchainCatalog(ctx, catalog, force_update);
@@ -344,15 +477,34 @@ namespace reflet::cli {
         continue;
       }
       matched_any = true;
-      if (const auto found = ctx.findTool(spec.id)) {
-        std::printf("  %s %s: %s\n", statusBadge(CheckStatus::Ok, color), spec.id.c_str(), pathToUtf8(*found).c_str());
+      const auto found = ctx.findTool(spec.id);
+      if (found) {
+        const std::string installed_ver = probeToolVersion(*found);
+        const bool outdated =
+            !spec.version.empty() && !installed_ver.empty() && compareDottedVersion(installed_ver, spec.version) < 0;
+        if (!force_update && !outdated) {
+          std::printf("  %s %s%s: %s\n", statusBadge(CheckStatus::Ok, color), spec.id.c_str(),
+                      installed_ver.empty() ? "" : (" " + installed_ver).c_str(), pathToUtf8(*found).c_str());
+          continue;
+        }
+        if (check_only && outdated) {
+          ++missing;
+          std::printf("  %s %s %s (expected %s): %s\n", statusBadge(CheckStatus::Warn, color), spec.id.c_str(),
+                      installed_ver.c_str(), spec.version.c_str(), pathToUtf8(*found).c_str());
+          continue;
+        }
+      }
+
+      fs::path installed_path;
+      if (!check_only && downloadAndInstallTool(ctx, spec, cache_root, installed_path)) {
+        std::printf("  %s %s: installed -> %s\n", statusBadge(CheckStatus::Ok, color), spec.id.c_str(),
+                    pathToUtf8(installed_path).c_str());
         continue;
       }
 
-      if (!check_only && downloadToolBinary(ctx, spec, bin_dir)) {
-        const fs::path installed = bin_dir / (spec.id + std::string(exeSuffix()));
-        std::printf("  %s %s: downloaded -> %s\n", statusBadge(CheckStatus::Ok, color), spec.id.c_str(),
-                    pathToUtf8(installed).c_str());
+      if (found) {
+        std::printf("  %s %s: kept existing %s (download failed or offline)\n", statusBadge(CheckStatus::Warn, color),
+                    spec.id.c_str(), pathToUtf8(*found).c_str());
         continue;
       }
 
@@ -435,8 +587,8 @@ namespace reflet::cli {
     if (!matched_any) {
       std::fprintf(
           stderr,
-          "ERROR: Unknown tool '%.*s' (expected hb-subset, shaderc, msdf-atlas-gen, gradle, emsdk, android, or "
-          "all).\n",
+          "ERROR: Unknown tool '%.*s' (expected refletc, keepsync, hb-subset, shaderc, msdf-atlas-gen, gradle, emsdk, "
+          "android, or all).\n",
           static_cast<int>(tool_filter.size()), tool_filter.data());
       return 1;
     }

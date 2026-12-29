@@ -123,13 +123,13 @@ namespace reflet::cli {
     }
 
     fs::path catalogCachePath() {
-      const fs::path c = cacheDir();
-      return c.empty() ? fs::path{} : (c / "reflet" / "toolchains.json");
+      const fs::path c = refletCacheDir();
+      return c.empty() ? fs::path{} : (c / "toolchains.json");
     }
 
     fs::path versionsCachePath() {
-      const fs::path c = cacheDir();
-      return c.empty() ? fs::path{} : (c / "reflet" / "toolchain-versions.json");
+      const fs::path c = refletCacheDir();
+      return c.empty() ? fs::path{} : (c / "toolchain-versions.json");
     }
 
     bool parseCatalogJson(std::string_view text, ToolchainCatalog& out) {
@@ -138,7 +138,10 @@ namespace reflet::cli {
         if (!j.is_object()) {
           return false;
         }
+        out.schema_version = j.value("schema_version", j.value("schema", 1));
         out.engine_repo = j.value("engine_repo", "");
+        out.engine_version = j.value("engine_version", "");
+        out.engine_tag = j.value("engine_tag", "");
         out.tools.clear();
         if (j.contains("tools") && j["tools"].is_object()) {
           for (const auto& [key, val] : j["tools"].items()) {
@@ -147,6 +150,10 @@ namespace reflet::cli {
             }
             ToolchainToolEntry entry;
             entry.id = key;
+            entry.version = val.value("version", "");
+            entry.archive_format = val.value("archive_format", "raw");
+            entry.asset_template = val.value("asset_template", "");
+            entry.install_layout = val.value("install_layout", "bin");
             entry.purpose = val.value("purpose", "");
             entry.release_url = val.value("release_url", "");
             entry.download_base = val.value("download_base", "");
@@ -351,12 +358,46 @@ namespace reflet::cli {
     return 0;
   }
 
+  bool loadEngineVersionsJson(const fs::path& reflet_root, EngineVersionsInfo& out_info) {
+    out_info = EngineVersionsInfo{};
+    const fs::path p = reflet_root / "versions.json";
+    const auto text = readAllText(p);
+    if (!text) {
+      return false;
+    }
+    try {
+      const json j = json::parse(*text);
+      if (j.contains("engine") && j["engine"].is_object()) {
+        const auto& e = j["engine"];
+        out_info.engine_version = e.value("version", "");
+        out_info.engine_suffix = e.value("suffix", "");
+        out_info.engine_full = e.value("full", out_info.engine_version + out_info.engine_suffix);
+        out_info.engine_tag = e.value("tag", out_info.engine_full.empty() ? "" : ("v" + out_info.engine_full));
+      }
+      if (j.contains("android") && j["android"].is_object()) {
+        out_info.android_group = j["android"].value("group", "dev.reflet");
+        out_info.android_version = j["android"].value("version", out_info.engine_full);
+      }
+      if (j.contains("tools") && j["tools"].is_object()) {
+        if (j["tools"].contains("refletc") && j["tools"]["refletc"].is_object()) {
+          out_info.refletc_version = j["tools"]["refletc"].value("version", "");
+        }
+        if (j["tools"].contains("keepsync") && j["tools"]["keepsync"].is_object()) {
+          out_info.keepsync_version = j["tools"]["keepsync"].value("version", "");
+        }
+      }
+      return !out_info.engine_version.empty();
+    } catch (...) {
+      return false;
+    }
+  }
+
   std::string findInstalledGradleVersion() {
-    const fs::path cdir = cacheDir();
-    if (cdir.empty()) {
+    const fs::path rcdir = refletCacheDir();
+    if (rcdir.empty()) {
       return {};
     }
-    const fs::path tools = cdir / "reflet" / "tools";
+    const fs::path tools = rcdir / "tools";
     std::error_code ec;
     if (!fs::is_directory(tools, ec) || ec) {
       return {};

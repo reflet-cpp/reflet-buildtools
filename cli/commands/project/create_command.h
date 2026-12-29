@@ -19,6 +19,11 @@ namespace reflet::cli {
     std::vector<std::string> kits{};
     bool kits_specified{false};
     std::string kit_source{"local"};
+    bool kit_source_explicit{false};
+    std::string toolchain_storage{"global"};
+    std::string cache_dir{".reflet"};
+    bool local_cache{false};
+    bool init_submodules{false};
     std::string assets_mode{"fpak"};
     bool strip_fonts{false};
     bool no_default_font{false};

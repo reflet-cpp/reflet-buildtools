@@ -3,3 +3,9 @@ android.useAndroidX=true
 kotlin.code.style=official
 android.nonTransitiveRClass=true
 android.enableR8.fullMode=true
+{% if toolchain_storage == "project" %}
+reflet.cacheDir=../{{ toolchain_cache_dir }}
+{% endif %}
+{% if android_activity_class != "" %}
+reflet.jniActivityClass={{ android_activity_class }}
+{% endif %}

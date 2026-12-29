@@ -170,14 +170,28 @@ namespace reflet::cli {
       return parseRegistryJson(*text, p, out, err_out);
     }
 
-    // 2. User cache: cacheDir() / "registry" / "kits.json"
-    if (const fs::path cdir = cacheDir(); !cdir.empty()) {
-      const fs::path cached = cdir / "registry" / "kits.json";
+    // 2. Active cache: refletCacheDir() / "registry" / "kits.json"
+    if (const fs::path rcdir = refletCacheDir(); !rcdir.empty()) {
+      const fs::path cached = rcdir / "registry" / "kits.json";
       std::error_code ec;
       if (fs::is_regular_file(cached, ec) && !ec) {
         if (const auto text = readAllText(cached)) {
           if (parseRegistryJson(*text, cached, out, err_out)) {
             return true;
+          }
+        }
+      }
+      // Legacy fallback only when not running in explicit/hermetic cache mode.
+      if (!hasActiveRefletCacheDirOverride()) {
+        if (const fs::path cdir = cacheDir(); !cdir.empty()) {
+          const fs::path legacy = cdir / "registry" / "kits.json";
+          ec.clear();
+          if (fs::is_regular_file(legacy, ec) && !ec) {
+            if (const auto text = readAllText(legacy)) {
+              if (parseRegistryJson(*text, legacy, out, err_out)) {
+                return true;
+              }
+            }
           }
         }
       }
@@ -238,9 +252,9 @@ namespace reflet::cli {
       return false;
     }
 
-    const fs::path cdir = cacheDir();
+    const fs::path cdir = refletCacheDir();
     if (cdir.empty()) {
-      err_out = "Unable to determine OS cache directory.";
+      err_out = "Unable to determine Reflet cache directory.";
       return false;
     }
     const fs::path target = cdir / "registry" / "kits.json";
