@@ -213,7 +213,7 @@ namespace reflet::cli {
       }
 
       const fs::path gradlew = android_dir / (hostOsName() == "windows" ? "gradlew.bat" : "gradlew");
-      popts.cwd = android_dir;
+      popts.cwd = pathToUtf8(android_dir);
       const bool is_debug = (toLowerAscii(opts.preset) == "debug");
       const std::string task =
           opts.bundle ? (is_debug ? "bundleDebug" : "bundleRelease") : (is_debug ? "assembleDebug" : "assembleRelease");

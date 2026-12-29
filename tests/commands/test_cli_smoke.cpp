@@ -1,5 +1,6 @@
 #include "platform/process.h"
 
+#include <filesystem>
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 #include <string>
@@ -23,8 +24,11 @@ namespace {
     const auto klist = cli::runProcess({bin, "kit", "list"});
     EXPECT_TRUE(klist.launched && klist.exit_code == 0 && klist.stdout_text.find("material") != std::string::npos);
 
-    const auto kver = cli::runProcess({bin, "kit", "verify-map", "--kit", "material"});
-    EXPECT_TRUE(kver.launched && kver.exit_code == 0 && kver.stdout_text.find("100.0%") != std::string::npos);
+    if (std::filesystem::is_regular_file(std::filesystem::current_path().parent_path() / "reflet-material" /
+                                         "upstream.json")) {
+      const auto kver = cli::runProcess({bin, "kit", "verify-map", "--kit", "material"});
+      EXPECT_TRUE(kver.launched && kver.exit_code == 0 && kver.stdout_text.find("100.0%") != std::string::npos);
+    }
 
     // Help / flag parsing smoke tests for Wave 2 subcommands
     for (const std::vector<std::string>& args : std::vector<std::vector<std::string>>{

@@ -214,12 +214,12 @@ namespace reflet::cli {
           return false;
         }
       } else if (force_update) {
-        opts.cwd = emsdk_dir;
+        opts.cwd = pathToUtf8(emsdk_dir);
         (void)runProcess({pathToUtf8(*git), "pull", "--ff-only"}, opts);
       }
 
       const fs::path emsdk_cmd = emsdk_dir / (hostOsName() == "windows" ? "emsdk.bat" : "emsdk");
-      opts.cwd = emsdk_dir;
+      opts.cwd = pathToUtf8(emsdk_dir);
       std::printf("Installing Emscripten (latest) ...\n");
       const ProcessResult inst = runProcess({pathToUtf8(emsdk_cmd), "install", "latest"}, opts);
       if (!inst.launched || inst.exit_code != 0) {
