@@ -30,6 +30,7 @@ namespace reflet::cli {
     std::string version{"0.1.0"};
     int version_code{1};
     bool ota{false};
+    bool shader_auto_prune{false};
     std::string gradle_version{};
     std::string gradle_download_url{};
     std::string agp_version{};

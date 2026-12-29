@@ -69,7 +69,7 @@ android {
           //   -DREFLET_ENABLE_PNG=OFF (ON), -DREFLET_ENABLE_JPEG=OFF (ON),
           //   -DREFLET_MATERIAL_VECTOR_ICON_FALLBACK=OFF (ON),
           //   -DREFLET_VFX_ENABLE_GAUSSIAN_BLUR=OFF (ON), -DREFLET_VFX_ENABLE_BOX_BLUR=OFF (ON)
-          arguments += listOf("-DREFLET_ENABLE_THINLTO=ON")
+          arguments += listOf("-DREFLET_ENABLE_THINLTO=ON"{% if shader_auto_prune %}, "-DREFLET_SHADER_AUTO_PRUNE=ON"{% endif %})
         }
       }
     }
@@ -128,6 +128,7 @@ dependencies {
 val refletRoot = rootProject.file("{{ reflet_android_runtime_dir }}").toPath().normalize().toFile()
   .parentFile?.parentFile?.parentFile?.parentFile
 val syncScript = refletRoot?.resolve("reflet_platform/backends/android/runtime/reflet-jni-r8-sync.gradle.kts")
-if (syncScript != null && syncScript.exists()) {
+if (syncScript != null && syncScript.exists() && refletRoot != null) {
+  extra["refletRootDir"] = refletRoot.absolutePath
   apply(from = syncScript)
 }

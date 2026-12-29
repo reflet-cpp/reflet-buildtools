@@ -12,10 +12,15 @@
   <!-- >>> reflet:managed:application_tag >>> -->
   <application
       android:label="@string/app_name"
-      android:theme="@style/RefletTheme"{% if has_icon %}
+      android:theme="@style/RefletTheme"
+{% if has_icon %}
       android:icon="@mipmap/ic_launcher"
-      android:roundIcon="@mipmap/ic_launcher_round"{% endif %}{% if enable_predictive_back %}
-      android:enableOnBackInvokedCallback="true"{% endif %}>
+      android:roundIcon="@mipmap/ic_launcher_round"
+{% endif %}
+{% if enable_predictive_back %}
+      android:enableOnBackInvokedCallback="true"
+{% endif %}
+  >
   <!-- <<< reflet:managed:application_tag <<< -->
     <!-- >>> reflet:managed:activity_tag >>> -->
     <activity

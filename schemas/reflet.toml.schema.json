@@ -32,9 +32,9 @@
         "blur_half_precision": { "type": "string" },
         "widgets": { "type": "array", "items": { "type": "string" } },
         "strip_unused": { "type": "boolean" },
+        "shader_auto_prune": { "type": "boolean" },
         "traceql": { "type": "boolean" },
-        "tests": { "type": "boolean" },
-        "demo": { "type": "boolean" }
+        "tests": { "type": "boolean" }
       }
     },
     "features": {

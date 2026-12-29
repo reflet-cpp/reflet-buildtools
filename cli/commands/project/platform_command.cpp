@@ -66,6 +66,7 @@ namespace reflet::cli {
       sopts.version = doc.at_path("project.version").value_or(std::string("0.1.0"));
       sopts.version_code = static_cast<int>(doc.at_path("project.version_code").value_or<int64_t>(1));
       sopts.ota = doc.at_path("patch.enabled").value_or(false);
+      sopts.shader_auto_prune = doc.at_path("engine.shader_auto_prune").value_or(false);
       sopts.android_min_sdk = static_cast<int>(doc.at_path("android.min_sdk").value_or<int64_t>(24));
       sopts.android_compile_sdk_override = static_cast<int>(doc.at_path("android.compile_sdk").value_or<int64_t>(0));
       sopts.android_target_sdk_override = static_cast<int>(doc.at_path("android.target_sdk").value_or<int64_t>(0));

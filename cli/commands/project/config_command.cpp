@@ -198,9 +198,9 @@ namespace reflet::cli {
       };
       constexpr BoolSpec kBoolSpecs[] = {
           {"STRIP_UNUSED", "engine.strip_unused", "build.strip_unused", "strip_unused"},
+          {"SHADER_AUTO_PRUNE", "engine.shader_auto_prune", "build.shader_auto_prune", "shader_auto_prune"},
           {"TRACEQL", "engine.traceql", "build.traceql", "traceql"},
           {"TESTS", "engine.tests", "build.tests", "tests"},
-          {"DEMO", "engine.demo", "build.demo", "demo"},
           {"TEXT", "features.text", "engine.text", "text"},
           {"SVG", "features.svg", "engine.svg", "svg"},
           {"BLIT", "features.blit", "engine.blit", "blit"},
@@ -260,10 +260,10 @@ namespace reflet::cli {
         addPathList("FPAK_PIPELINE_FILES", findFirst(doc, {"assets.fpak.pipeline_files", "fpak.pipeline_files"}));
         addList("FPAK_EXCLUDE", findFirst(doc, {"assets.fpak.exclude", "fpak.exclude"}), true);
       } else {
-        addList("EXTRA_FONTS", doc.at_path("assets.extra_fonts"), true);
-        addList("EXTRA_FONT_FILES", doc.at_path("assets.extra_font_files"), true);
-        addList("EXTRA_IMAGES", doc.at_path("assets.extra_images"), true);
-        addList("EXTRA_ASSETS", doc.at_path("assets.extra_assets"), true);
+        addPathList("EXTRA_FONTS", doc.at_path("assets.extra_fonts"));
+        addPathList("EXTRA_FONT_FILES", doc.at_path("assets.extra_font_files"));
+        addPathList("EXTRA_IMAGES", doc.at_path("assets.extra_images"));
+        addPathList("EXTRA_ASSETS", doc.at_path("assets.extra_assets"));
       }
 
       if (doc.at_path("assets.msdf") || doc.at_path("msdf")) {
