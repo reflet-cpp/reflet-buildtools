@@ -98,9 +98,15 @@ namespace reflet::cli {
     HANDLE out_w = nullptr;
     HANDLE err_r = nullptr;
     HANDLE err_w = nullptr;
+    HANDLE nul_in = nullptr;
 
-    STARTUPINFOW si{};
+    STARTUPINFOEXW siex{};
+    STARTUPINFOW& si = siex.StartupInfo;
     si.cb = sizeof(si);
+    DWORD creation_flags = 0;
+    LPPROC_THREAD_ATTRIBUTE_LIST attr_list = nullptr;
+    std::vector<std::uint8_t> attr_buf;
+    std::vector<HANDLE> inherit_handles;
 
     if (!opts.inherit_stdio) {
       si.dwFlags |= STARTF_USESTDHANDLES;
@@ -109,6 +115,7 @@ namespace reflet::cli {
       }
       SetHandleInformation(out_r, HANDLE_FLAG_INHERIT, 0);
       si.hStdOutput = out_w;
+      inherit_handles.push_back(out_w);
 
       if (opts.merge_stderr) {
         si.hStdError = out_w;
@@ -120,6 +127,7 @@ namespace reflet::cli {
         }
         SetHandleInformation(err_r, HANDLE_FLAG_INHERIT, 0);
         si.hStdError = err_w;
+        inherit_handles.push_back(err_w);
       }
 
       if (!opts.stdin_data.empty()) {
@@ -136,8 +144,38 @@ namespace reflet::cli {
         }
         SetHandleInformation(in_w, HANDLE_FLAG_INHERIT, 0);
         si.hStdInput = in_r;
+        inherit_handles.push_back(in_r);
       } else {
-        si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+        nul_in = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &sa, OPEN_EXISTING,
+                             FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (nul_in != INVALID_HANDLE_VALUE) {
+          si.hStdInput = nul_in;
+          inherit_handles.push_back(nul_in);
+        } else {
+          nul_in = nullptr;
+          si.hStdInput = nullptr;
+        }
+      }
+
+      // Restrict handle inheritance strictly to our explicit stdio handles so
+      // detached grandchildren (e.g. adb server) never hold parent/CTest pipes open.
+      if (!inherit_handles.empty()) {
+        SIZE_T attr_size = 0;
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &attr_size);
+        if (attr_size > 0) {
+          attr_buf.resize(attr_size);
+          attr_list = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attr_buf.data());
+          if (InitializeProcThreadAttributeList(attr_list, 1, 0, &attr_size) &&
+              UpdateProcThreadAttribute(attr_list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inherit_handles.data(),
+                                        inherit_handles.size() * sizeof(HANDLE), nullptr, nullptr)) {
+            si.cb = sizeof(STARTUPINFOEXW);
+            siex.lpAttributeList = attr_list;
+            creation_flags |= EXTENDED_STARTUPINFO_PRESENT;
+          } else {
+            DeleteProcThreadAttributeList(attr_list);
+            attr_list = nullptr;
+          }
+        }
       }
     }
 
@@ -160,8 +198,12 @@ namespace reflet::cli {
     }
 
     PROCESS_INFORMATION pi{};
-    const BOOL ok = CreateProcessW(nullptr, cmdline.data(), nullptr, nullptr, opts.inherit_stdio ? FALSE : TRUE, 0,
-                                   nullptr, cwd_ptr, &si, &pi);
+    const BOOL ok = CreateProcessW(nullptr, cmdline.data(), nullptr, nullptr, opts.inherit_stdio ? FALSE : TRUE,
+                                   creation_flags, nullptr, cwd_ptr, &si, &pi);
+
+    if (attr_list) {
+      DeleteProcThreadAttributeList(attr_list);
+    }
 
     for (const auto& [wk, old_val] : saved_env) {
       SetEnvironmentVariableW(wk.c_str(), old_val ? old_val->c_str() : nullptr);
@@ -175,6 +217,9 @@ namespace reflet::cli {
     }
     if (in_r) {
       CloseHandle(in_r);
+    }
+    if (nul_in) {
+      CloseHandle(nul_in);
     }
 
     if (!ok) {
