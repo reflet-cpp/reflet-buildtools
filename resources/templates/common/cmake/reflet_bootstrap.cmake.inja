@@ -4,7 +4,6 @@ include("${CMAKE_CURRENT_SOURCE_DIR}/reflet.kits.cmake")
 
 if(NOT TARGET Reflet::Ui)
   set(REFLET_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-  set(REFLET_BUILD_DEMO OFF CACHE BOOL "" FORCE)
 endif()
 
 {% if kit_source == "github" %}

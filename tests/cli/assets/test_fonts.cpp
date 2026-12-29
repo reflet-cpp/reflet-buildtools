@@ -246,7 +246,7 @@ namespace {
     EXPECT_EQ(cli::runFontSourcesRemoveCommand("corp", reg_opts), 0);
 
     // config sync wires REFLET_EXTRA_FONT_DIRS & REFLET_DEFAULT_FONT_FAMILY,
-    // and bootstrap template uses REFLET_BUILD_DEMO + EXCLUDE_FROM_ALL.
+    // and bootstrap template uses REFLET_BUILD_TESTS OFF + EXCLUDE_FROM_ALL.
     const fs::path cfg_out = proj / "reflet.config.cmake";
     EXPECT_EQ(cli::runConfigSyncCommand(toml_path, cfg_out), 0);
     const auto cfg_text = cli::readAllText(cfg_out);
@@ -255,7 +255,7 @@ namespace {
                 cfg_text->find("REFLET_EXTRA_FONT_DIRS \"assets/fonts\"") != std::string::npos);
     EXPECT_NE(cfg_text->find("REFLET_DEFAULT_FONT_FAMILY \"Lato\""), std::string::npos);
 
-    // Verify bootstrap template fix (REFLET_BUILD_DEMO + EXCLUDE_FROM_ALL)
+    // Verify bootstrap template (no removed REFLET_BUILD_DEMO/DEMOS flags, EXCLUDE_FROM_ALL present)
     const fs::path boot_proj = tmp.path / "boot_proj";
     cli::CreateOptions copts;
     copts.name = "BootApp";
@@ -265,7 +265,8 @@ namespace {
     EXPECT_EQ(cli::runCreateCommand(ctx, copts), 0);
     const auto boot_text = cli::readAllText(boot_proj / "BootApp" / "cmake" / "reflet_bootstrap.cmake");
     ASSERT_TRUE(boot_text.has_value());
-    EXPECT_NE(boot_text->find("REFLET_BUILD_DEMO OFF"), std::string::npos);
+    EXPECT_NE(boot_text->find("REFLET_BUILD_TESTS OFF"), std::string::npos);
+    EXPECT_EQ(boot_text->find("REFLET_BUILD_DEMO"), std::string::npos);
     EXPECT_EQ(boot_text->find("REFLET_BUILD_DEMOS"), std::string::npos);
     EXPECT_NE(boot_text->find("EXCLUDE_FROM_ALL"), std::string::npos);
 
