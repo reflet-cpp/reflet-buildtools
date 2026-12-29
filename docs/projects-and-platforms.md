@@ -2,6 +2,8 @@
 
 This guide walks from a fresh machine to a running cross-platform Reflet app using `reflet`.
 
+If you are embedding Reflet into an existing CMake project and only need the lightweight `refletc` compiler (`-DREFLET_BUILD_COMPILER_ONLY=ON`), see the [Reflet get started guide](https://github.com/reflet-cpp/reflet/blob/main/reflet_docs/guides/en/getting-started/get-started.md).
+
 ## 1. Check your environment
 
 Inspect compilers, Android SDK/NDK, GPU tools, companion binaries (`shaderc`, `msdf-atlas-gen`, `hb-subset`), and GitHub authentication:
