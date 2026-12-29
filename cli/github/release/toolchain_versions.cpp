@@ -375,7 +375,8 @@ namespace reflet::cli {
         out_info.engine_tag = e.value("tag", out_info.engine_full.empty() ? "" : ("v" + out_info.engine_full));
       }
       if (j.contains("android") && j["android"].is_object()) {
-        out_info.android_group = j["android"].value("group", "dev.reflet");
+        out_info.android_group = j["android"].value("group", "io.github.reflet-cpp");
+        out_info.android_plugin_id = j["android"].value("plugin_id", out_info.android_group + ".android");
         out_info.android_version = j["android"].value("version", out_info.engine_full);
       }
       if (j.contains("tools") && j["tools"].is_object()) {

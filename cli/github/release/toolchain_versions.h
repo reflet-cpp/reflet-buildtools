@@ -31,7 +31,8 @@ namespace reflet::cli {
     std::string engine_suffix{};
     std::string engine_full{};
     std::string engine_tag{};
-    std::string android_group{"dev.reflet"};
+    std::string android_group{"io.github.reflet-cpp"};
+    std::string android_plugin_id{"io.github.reflet-cpp.android"};
     std::string android_version{};
     std::string refletc_version{};
     std::string keepsync_version{};

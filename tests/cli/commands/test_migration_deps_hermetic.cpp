@@ -180,7 +180,7 @@ namespace reflet::cli {
 
       const auto app_gradle = readAllText(proj / "android" / "app" / "build.gradle.kts");
       ASSERT_TRUE(app_gradle.has_value());
-      EXPECT_NE(app_gradle->find("id(\"dev.reflet.android\")"), std::string::npos);
+      EXPECT_NE(app_gradle->find(".android\")"), std::string::npos);
       EXPECT_NE(app_gradle->find("DREFLET_CACHE_DIR="), std::string::npos);
     }
 

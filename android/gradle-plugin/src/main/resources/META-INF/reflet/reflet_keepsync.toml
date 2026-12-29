@@ -1,0 +1,82 @@
+[project]
+name = "reflet"
+version = "2026.0.2"
+
+[scan]
+schemas = ["ksyn1"]
+threads = 0
+full_file_fallback = false
+
+[[scan.custom_schemas]]
+name = "reflet-jni"
+prefix = "REFLET_JNI_KEEP\\0"
+default_domain = "jni"
+delimiter = "\\0"
+field_count = 3
+target_field = -1
+symbol_field = 2
+meta_fields = [0, 1]
+
+[[scan.custom_schemas]]
+name = "reflet-shader"
+prefix = "REFLET_SHADER_FEAT\\0"
+default_domain = "shader"
+delimiter = "\\0"
+field_count = 2
+target_field = 0
+symbol_field = 1
+
+[jni]
+class = "dev/reflet/runtime/RefletActivity"
+
+[shaders]
+define_prefix = "REFLET_SF_"
+strip_feature_prefixes = ["REFLET_SF_", "KEEPSYNC_SF_"]
+cmake_cache_force = true
+allow_empty_markers = false
+# Optional shader rebuild settings for `keepsync sync --prune-shaders`:
+# shader_dir = "reflet_base/resources/shaders"
+# cache_dir = "~/.cache/reflet/keepsync-shaders"
+# output_dir = "build/pruned_shaders"
+# shaderc = "shaderc"
+# profiles = ["spirv15-12"]
+# include_dirs = ["reflet_base/resources/shaders", "reflet_base/resources/shaders/common", "third_party/bgfx.cmake/bgfx/src"]
+# varying_def = "reflet_base/resources/shaders/common/varying.def.sc"
+# extra_args = ["-O3"]
+# preprocessor = ["refletc", "shader", "lower", "--input", "{input}", "--output", "{output}", "--stage", "{stage}"]
+
+[shaders.aliases]
+sdf = "fs_sdf_shapes"
+mtsdf = "fs_mtsdf_text"
+frame_effect = "fs_frame_effect"
+
+[shaders.feature_aliases.fs_mtsdf_text]
+OUTLINE_RING = "MTSDF_OUTLINE_RING"
+SINGLE_OUTLINE = "MTSDF_SINGLE_OUTLINE"
+GLOW_SHADOW = "MTSDF_GLOW_SHADOW"
+
+[shaders.feature_aliases.fs_frame_effect]
+BACKDROP = "FRAME_BACKDROP"
+COLOR_GRADE = "FRAME_COLOR_GRADE"
+ROUNDED_CLIP = "FRAME_ROUNDED_CLIP"
+
+[shaders.features]
+fs_sdf_shapes = [
+  "MASK",
+  "BORDER",
+  "SHADOW",
+  "GRADIENT",
+  "ANIM_BANDS",
+  "PRIM_EXTRA",
+  "CRISP",
+]
+fs_mtsdf_text = [
+  "MTSDF_OUTLINE_RING",
+  "MTSDF_SINGLE_OUTLINE",
+  "MTSDF_GLOW_SHADOW",
+]
+fs_frame_effect = [
+  "FRAME_BACKDROP",
+  "FRAME_COLOR_GRADE",
+  "FRAME_ROUNDED_CLIP",
+]

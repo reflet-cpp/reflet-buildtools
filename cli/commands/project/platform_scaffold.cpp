@@ -386,39 +386,97 @@ namespace reflet::cli {
           {"kotlin_version", opts.kotlin_version},
           {"agp_builtin_kotlin", agp_builtin_kotlin},
           {"reflet_version", opts.reflet_version.empty() ? std::string("2026.0.2-alpha.1") : opts.reflet_version},
+          {"android_maven_group",
+           [&]() {
+             if (const auto root = CliContext{}.resolveRefletRoot()) {
+               EngineVersionsInfo info;
+               if (loadEngineVersionsJson(*root, info) && !info.android_group.empty()) {
+                 return info.android_group;
+               }
+             }
+             return std::string("io.github.reflet-cpp");
+           }()},
+          {"android_plugin_id",
+           [&]() {
+             if (const auto root = CliContext{}.resolveRefletRoot()) {
+               EngineVersionsInfo info;
+               if (loadEngineVersionsJson(*root, info) && !info.android_plugin_id.empty()) {
+                 return info.android_plugin_id;
+               }
+             }
+             return std::string("io.github.reflet-cpp.android");
+           }()},
           {"reflet_android_runtime_dir",
            [&]() {
              if (!opts.reflet_android_runtime_dir.empty()) {
                return opts.reflet_android_runtime_dir;
              }
-             if (const auto root = CliContext{}.resolveRefletRoot()) {
-               const fs::path rt = *root / "reflet_platform" / "backends" / "android" / "runtime";
+             auto tryCandidate = [&](const fs::path& cand) -> std::optional<std::string> {
                std::error_code rec;
-               if (fs::is_directory(rt, rec) && !rec) {
-                 const fs::path rel = fs::relative(rt, project_dir / "android", rec);
-                 if (!rec && !rel.empty() && !rel.is_absolute()) {
+               if (fs::is_directory(cand, rec) && !rec) {
+                 const fs::path rel = fs::relative(cand, project_dir / "android", rec);
+                 if (!rec && !rel.empty()) {
                    return pathToGenericUtf8(rel);
                  }
                }
+               return std::nullopt;
+             };
+             // 1. Inside reflet-buildtools checkout relative to executable
+             if (const fs::path exe = executablePath(); !exe.empty()) {
+               fs::path cur = exe.parent_path();
+               for (int i = 0; i < 5 && !cur.empty(); ++i) {
+                 if (auto r = tryCandidate(cur / "android" / "runtime")) {
+                   return *r;
+                 }
+                 if (cur == cur.parent_path()) {
+                   break;
+                 }
+                 cur = cur.parent_path();
+               }
              }
-             return std::string("../../reflet/reflet_platform/backends/android/runtime");
+             // 2. Sibling ../reflet-buildtools/android/runtime relative to engine root
+             if (const auto root = CliContext{}.resolveRefletRoot()) {
+               if (auto r = tryCandidate(root->parent_path() / "reflet-buildtools" / "android" / "runtime")) {
+                 return *r;
+               }
+             }
+             return std::string("../../reflet-buildtools/android/runtime");
            }()},
           {"reflet_android_gradle_plugin_dir",
            [&]() {
              if (!opts.reflet_android_gradle_plugin_dir.empty()) {
                return opts.reflet_android_gradle_plugin_dir;
              }
-             if (const auto root = CliContext{}.resolveRefletRoot()) {
-               const fs::path gp = *root / "reflet_platform" / "backends" / "android" / "gradle-plugin";
+             auto tryCandidate = [&](const fs::path& cand) -> std::optional<std::string> {
                std::error_code rec;
-               if (fs::is_directory(gp, rec) && !rec) {
-                 const fs::path rel = fs::relative(gp, project_dir / "android", rec);
-                 if (!rec && !rel.empty() && !rel.is_absolute()) {
+               if (fs::is_directory(cand, rec) && !rec) {
+                 const fs::path rel = fs::relative(cand, project_dir / "android", rec);
+                 if (!rec && !rel.empty()) {
                    return pathToGenericUtf8(rel);
                  }
                }
+               return std::nullopt;
+             };
+             // 1. Inside reflet-buildtools checkout relative to executable
+             if (const fs::path exe = executablePath(); !exe.empty()) {
+               fs::path cur = exe.parent_path();
+               for (int i = 0; i < 5 && !cur.empty(); ++i) {
+                 if (auto r = tryCandidate(cur / "android" / "gradle-plugin")) {
+                   return *r;
+                 }
+                 if (cur == cur.parent_path()) {
+                   break;
+                 }
+                 cur = cur.parent_path();
+               }
              }
-             return std::string("../../reflet/reflet_platform/backends/android/gradle-plugin");
+             // 2. Sibling ../reflet-buildtools/android/gradle-plugin relative to engine root
+             if (const auto root = CliContext{}.resolveRefletRoot()) {
+               if (auto r = tryCandidate(root->parent_path() / "reflet-buildtools" / "android" / "gradle-plugin")) {
+                 return *r;
+               }
+             }
+             return std::string("../../reflet-buildtools/android/gradle-plugin");
            }()},
       };
 

@@ -4,7 +4,7 @@ plugins {
 {% if not agp_builtin_kotlin %}
   id("org.jetbrains.kotlin.android")
 {% endif %}
-  id("dev.reflet.android")
+  id("{{ android_plugin_id }}")
   // <<< reflet:managed:plugins <<<
 }
 
@@ -128,13 +128,18 @@ android {
 
 refletAndroid {
   jniActivityClass.set("{{ android_activity_class }}")
-  val rtDir = rootProject.file("{{ reflet_android_runtime_dir }}").toPath().normalize().toFile()
-    .parentFile?.parentFile?.parentFile?.parentFile
-  if (rtDir != null && rtDir.isDirectory) {
-    refletRootDir.set(rtDir)
+  val engineRoot = listOfNotNull(
+    System.getenv("REFLET_ROOT")?.takeIf { it.isNotBlank() }?.let { rootProject.file(it) },
+    rootProject.file("../../reflet"),
+    rootProject.file("../../forma"),
+    rootProject.file("../../../reflet"),
+    rootProject.file("../../../forma"),
+  ).firstOrNull { it.resolve("CMakeLists.txt").isFile }
+  if (engineRoot != null) {
+    refletRootDir.set(engineRoot)
   }
 }
 
 dependencies {
-  implementation("dev.reflet:reflet-android:{{ reflet_version }}")
+  implementation("{{ android_maven_group }}:reflet-android:{{ reflet_version }}")
 }

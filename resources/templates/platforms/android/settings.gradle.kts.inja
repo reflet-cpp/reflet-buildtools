@@ -6,7 +6,7 @@ pluginManagement {
     gradlePluginPortal()
   }
   plugins {
-    id("dev.reflet.android") version "{{ reflet_version }}"
+    id("{{ android_plugin_id }}") version "{{ reflet_version }}"
   }
   val refletGradlePlugin = file("{{ reflet_android_gradle_plugin_dir }}")
   if (refletGradlePlugin.exists()) {
@@ -22,7 +22,7 @@ dependencyResolutionManagement {
   }
 }
 
-// Use the local Reflet Android runtime checkout when present; otherwise resolve dev.reflet:reflet-android from Maven.
+// Use the local Reflet Android runtime checkout when present; otherwise resolve {{ android_maven_group }}:reflet-android from Maven Central.
 val refletAndroidRuntime = file("{{ reflet_android_runtime_dir }}")
 if (refletAndroidRuntime.exists()) {
   includeBuild(refletAndroidRuntime)

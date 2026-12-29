@@ -89,11 +89,11 @@ namespace {
     const auto multi_settings = cli::readAllText(multi / "android" / "settings.gradle.kts");
     const auto multi_gradle = cli::readAllText(multi / "android" / "app" / "build.gradle.kts");
     EXPECT_TRUE(multi_settings.has_value() && multi_settings->find("includeBuild(") != std::string::npos);
-    EXPECT_TRUE(multi_gradle.has_value() && multi_gradle->find("dev.reflet:reflet-android:") != std::string::npos &&
+    EXPECT_TRUE(multi_gradle.has_value() && multi_gradle->find(":reflet-android:") != std::string::npos &&
                 multi_gradle->find("isMinifyEnabled = true") != std::string::npos &&
                 multi_gradle->find("c++_static") != std::string::npos &&
                 multi_gradle->find("vcsInfo { include = false }") != std::string::npos &&
-                multi_gradle->find("id(\"dev.reflet.android\")") != std::string::npos);
+                multi_gradle->find(".android\")") != std::string::npos);
     EXPECT_FALSE(fs::exists(multi / "android" / "app" / "src" / "main" / "java" / "dev" / "reflet" / "runtime" /
                             "RefletActivity.kt"));
     EXPECT_FALSE(fs::exists(multi / "src" / "android_bridge.cpp"));
@@ -158,10 +158,10 @@ namespace {
     EXPECT_EQ(cli::runPlatformAddCommand(ctx, "android", single_toml), 0);
     EXPECT_TRUE(fs::is_regular_file(single / "android" / "settings.gradle.kts"));
     const auto single_gradle = cli::readAllText(single / "android" / "app" / "build.gradle.kts");
-    EXPECT_TRUE(single_gradle.has_value() && single_gradle->find("dev.reflet:reflet-android:") != std::string::npos &&
+    EXPECT_TRUE(single_gradle.has_value() && single_gradle->find(":reflet-android:") != std::string::npos &&
                 single_gradle->find("c++_static") != std::string::npos &&
                 single_gradle->find("vcsInfo { include = false }") != std::string::npos &&
-                single_gradle->find("id(\"dev.reflet.android\")") != std::string::npos);
+                single_gradle->find(".android\")") != std::string::npos);
     EXPECT_FALSE(fs::exists(single / "android" / "app" / "src" / "main" / "java" / "dev" / "reflet" / "runtime" /
                             "RefletActivity.kt"));
     EXPECT_FALSE(fs::exists(single / "src" / "android_bridge.cpp"));
@@ -398,7 +398,7 @@ namespace {
     const auto proj_settings = cli::readAllText(proj / "android" / "settings.gradle.kts");
     const auto proj_gradle = cli::readAllText(proj / "android" / "app" / "build.gradle.kts");
     EXPECT_TRUE(proj_settings.has_value() && proj_settings->find("includeBuild(") != std::string::npos);
-    EXPECT_TRUE(proj_gradle.has_value() && proj_gradle->find("dev.reflet:reflet-android:") != std::string::npos &&
+    EXPECT_TRUE(proj_gradle.has_value() && proj_gradle->find(":reflet-android:") != std::string::npos &&
                 proj_gradle->find("isMinifyEnabled = true") != std::string::npos);
     EXPECT_FALSE(fs::exists(proj / "android" / "app" / "src" / "main" / "java" / "dev" / "reflet" / "runtime" /
                             "RefletActivity.kt"));
