@@ -1,8 +1,8 @@
 #include "cli/assets/icons/icon_generator.h"
 #include "cli/assets/icons/icon_scanner.h"
+#include "cli/base/cli_context.h"
 #include "cli/commands/project/create_command.h"
 #include "cli/commands/project/platform_scaffold.h"
-#include "cli/core/cli_context.h"
 #include "cli/platform/paths.h"
 #include "common/test_helpers.h"
 

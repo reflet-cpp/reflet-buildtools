@@ -1,6 +1,6 @@
+#include "cli/base/cli_context.h"
 #include "cli/commands/ota/diff_command.h"
 #include "cli/commands/ota/patch_command.h"
-#include "cli/core/cli_context.h"
 #include "cli/github/release/publish_client.h"
 #include "cli/ota/patch_format.h"
 #include "cli/platform/paths.h"

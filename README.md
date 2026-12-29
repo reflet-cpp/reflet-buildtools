@@ -15,11 +15,12 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/reflet-cpp/reflet-buildtools/badge)](https://scorecard.dev/viewer/?uri=github.com/reflet-cpp/reflet-buildtools)
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
 [![CMake](https://img.shields.io/badge/CMake-3.25%2B-064F8C?logo=cmake)](https://cmake.org/)
+[![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey.svg)](#supported-platforms)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 </div>
 
-**Reflet Buildtools** ships two C++23 executables for **Reflet** applications: `reflet`, the developer CLI for scaffolding, font and asset management, kit sync, builds, and OTA patching; and `refletc`, the build-time compiler for shader lowering and batching, binary/font/image embedding, `.fmts` baking, and `.fpak` packaging. Both reuse the same `refletc_core` static library.
+**Reflet Buildtools** ships two cross-platform C++23 executables for **Reflet** applications: `reflet`, the developer CLI for scaffolding, font and asset management, kit sync, builds, and OTA patching; and `refletc`, the build-time compiler for shader lowering and batching, binary/font/image embedding, `.fmts` baking, and `.fpak` packaging. Both share the same compiler library with no duplicated logic.
 
 ## Quick start
 
@@ -61,7 +62,7 @@ Prebuilt release archives ship both `reflet` and `refletc` for these targets wit
 | Document | Description |
 | --- | --- |
 | [Commands](docs/commands.md) | `reflet` CLI and `refletc` compiler subcommands, flags, and workflows. |
-| [Architecture](docs/architecture.md) | Module layout (`src/compiler/`, `src/cli/`), `resources/templates/`, discovery order, and dependencies. |
+| [Architecture](docs/architecture.md) | Module layout (`compiler/`, `cli/`), `resources/templates/`, discovery order, and dependencies. |
 | [OTA and packaging](docs/ota-and-packaging.md) | `.fpak` bundles, LZ4/Zstd/LZMA compression, `.rpatch` overlays, and Ed25519 signing. |
 
 ## License

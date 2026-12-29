@@ -36,7 +36,7 @@ Global options:
 | `reflet create <name> [opts]` | Scaffold a project with `reflet.toml`, flag-free `reflet.config.cmake`, `reflet.kits.cmake`, `CMakeLists.txt` (`--kit-source local\|submodule\|github`, `--platforms <list>` with aliases `desktop`/`mobile`/`all`, `--org <reverse-dns>`), `CMakePresets.json`, `src/main.cpp`, and only the enabled platform folders (`android/`, `macos/`, `windows/`, `linux/`, `web/`). |
 | `reflet platform <list\|add\|remove>` | Inspect enabled platforms, scaffold new platform folders (`android`, `macos`, `windows`, `linux`, `web`, `all`), or remove them (`--delete`) while keeping `reflet.toml` in sync. |
 | `reflet config sync [--file] [--out]` | Parse `reflet.toml` using `toml++` and regenerate `reflet.config.cmake` and `reflet.kits.cmake`. |
-| `reflet pack --out <file.fpak> [...]` | Pack assets, shaders (`cs_*` auto-typed as compute), `.fmts` fonts, and pipeline blobs (`--compression none\|lz4\|zstd\|lzma\|auto`, `--key` HMAC, or `--ed25519-key`). Delegates to `refletc_core`. |
+| `reflet pack --out <file.fpak> [...]` | Pack assets, shaders (`cs_*` auto-typed as compute), `.fmts` fonts, and pipeline blobs (`--compression none\|lz4\|zstd\|lzma\|auto`, `--key` HMAC, or `--ed25519-key`). Delegates to `refletc_base`. |
 | `reflet font search <query> [--source all\|fontsource\|bunny\|google\|<custom>] [--subset <name>] [--limit <N>] [--file <toml>]` | Search font families across Fontsource, Bunny, Google, and custom JSON font sources. |
 | `reflet font add <family_or_url> [--weights <list>] [--italic] [--subsets <list>] [--source <p>] [--default] [--out <dir>] [--file <toml>]` | Download and install a font family or direct `.ttf`/`.otf`/`.woff2` URL into the project. |
 | `reflet font list [--file <toml>]` | List fonts configured in `reflet.toml`. |
@@ -44,7 +44,7 @@ Global options:
 | `reflet font default <family> [--file <toml>]` | Set `[fonts].default` in `reflet.toml`. |
 | `reflet font sync [--out <dir>] [--file <toml>]` | Install fonts declared in `reflet.toml` (or fetch Lato when none are declared). |
 | `reflet font sources <list\|add\|remove>` | Manage custom JSON font registry sources (`add <name> <url>`, `remove <name>`, `list [--file <toml>]`). |
-| `reflet font bake-fmts <bin> <json> <out> [--generate <cmd...>]` | Convert `msdf-atlas-gen` output to `.fmts` v1; delegates to `refletc_core`. |
+| `reflet font bake-fmts <bin> <json> <out> [--generate <cmd...>]` | Convert `msdf-atlas-gen` output to `.fmts` v1; delegates to `refletc_base`. |
 | `reflet assets fetch` | Download pinned track assets from `upstream.json` and maintain `.reflet_assets.lock.json`. |
 | `reflet assets strip` | Scan C++ sources for `MaterialIcon::*` and `materialIconFromName("...")`, emit `reflet_used_icons.h`, and subset fonts. |
 | `reflet assets pack` | Shorthand wrapper around `reflet pack` supporting `--in <dir> --kind <kind>` and `--compression none\|lz4\|zstd\|lzma\|auto`. |

@@ -68,7 +68,7 @@ add_executable(refletc_tests
   compiler/pack/test_fpak_packer.cpp
 )
 target_include_directories(refletc_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(refletc_tests PRIVATE refletc_core GTest::gtest_main)
+target_link_libraries(refletc_tests PRIVATE refletc_base GTest::gtest_main)
 target_compile_definitions(refletc_tests PRIVATE
   REFLETC_BIN_PATH="$<TARGET_FILE:refletc>"
 )

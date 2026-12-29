@@ -15,11 +15,12 @@
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/reflet-cpp/reflet-buildtools/badge)](https://scorecard.dev/viewer/?uri=github.com/reflet-cpp/reflet-buildtools)
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-blue.svg)](https://en.cppreference.com/w/cpp/23)
 [![CMake](https://img.shields.io/badge/CMake-3.25%2B-064F8C?logo=cmake)](https://cmake.org/)
+[![Platforms](https://img.shields.io/badge/Platforms-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey.svg)](#поддерживаемые-платформы)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 
 </div>
 
-**Reflet Buildtools** поставляет два исполняемых файла на C++23 для приложений **Reflet**: `reflet` — CLI разработчика для создания проектов, работы со шрифтами и ресурсами, синхронизации китов, сборки и OTA-патчей; и `refletc` — компилятор времени сборки для снижения и пакетной компиляции шейдеров, встраивания файлов, шрифтов и атласов изображений, сборки `.fmts` и упаковки `.fpak`. Оба бинарника используют общую статическую библиотеку `refletc_core`.
+**Reflet Buildtools** поставляет два кроссплатформенных исполняемых файла на C++23 для приложений **Reflet**: `reflet` — CLI разработчика для создания проектов, работы со шрифтами и ресурсами, синхронизации китов, сборки и OTA-патчей; и `refletc` — компилятор времени сборки для снижения и пакетной компиляции шейдеров, встраивания файлов, шрифтов и атласов изображений, сборки `.fmts` и упаковки `.fpak`. Оба бинарника используют общую библиотеку компилятора без дублирования логики.
 
 ## Быстрый старт
 
@@ -61,7 +62,7 @@ ctest --preset compiler-release --output-on-failure
 | Документ | Описание |
 | --- | --- |
 | [Команды](docs/commands.md) | Подкоманды, флаги и сценарии использования `reflet` и `refletc`. |
-| [Архитектура](docs/architecture.md) | Структура модулей (`src/compiler/`, `src/cli/`), `resources/templates/`, порядок поиска и зависимости. |
+| [Архитектура](docs/architecture.md) | Структура модулей (`compiler/`, `cli/`), `resources/templates/`, порядок поиска и зависимости. |
 | [OTA и упаковка](docs/ota-and-packaging.md) | Формат `.fpak`, сжатие LZ4/Zstd/LZMA, патчи `.rpatch` и подписи Ed25519. |
 
 ## Лицензия

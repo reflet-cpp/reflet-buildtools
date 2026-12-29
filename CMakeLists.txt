@@ -101,56 +101,56 @@ add_custom_command(
 # ==============================================================================
 # refletc — unified build-time compiler (shader, embed, font bake-fmts, pack)
 # ==============================================================================
-add_library(refletc_core STATIC
+add_library(refletc_base STATIC
   "${_REFLETC_EMBEDDED_TEMPLATES_HEADER}"
-  src/compiler/driver/compiler_cli.cpp
-  src/compiler/driver/process_runner.cpp
-  src/compiler/util/fs_util.cpp
-  src/compiler/util/hex.cpp
-  src/compiler/util/sha256.cpp
-  src/compiler/util/template_render.cpp
-  src/compiler/shader/shader_block_parser.cpp
-  src/compiler/shader/shader_lowerer.cpp
-  src/compiler/shader/shader_codegen.cpp
-  src/compiler/shader/shader_cache_compiler.cpp
-  src/compiler/shader/shader_batch_builder.cpp
-  src/compiler/embed/stb_impl.cpp
-  src/compiler/embed/file_embedder.cpp
-  src/compiler/embed/font_embedder.cpp
-  src/compiler/embed/image_dimensions.cpp
-  src/compiler/embed/image_atlas_embedder.cpp
-  src/compiler/font/fmts_baker.cpp
-  src/compiler/pack/fpak_packer.cpp
+  compiler/driver/compiler_cli.cpp
+  compiler/driver/process_runner.cpp
+  compiler/util/fs_util.cpp
+  compiler/util/hex.cpp
+  compiler/util/sha256.cpp
+  compiler/util/template_render.cpp
+  compiler/shader/shader_block_parser.cpp
+  compiler/shader/shader_lowerer.cpp
+  compiler/shader/shader_codegen.cpp
+  compiler/shader/shader_cache_compiler.cpp
+  compiler/shader/shader_batch_builder.cpp
+  compiler/embed/stb_impl.cpp
+  compiler/embed/file_embedder.cpp
+  compiler/embed/font_embedder.cpp
+  compiler/embed/image_dimensions.cpp
+  compiler/embed/image_atlas_embedder.cpp
+  compiler/font/fmts_baker.cpp
+  compiler/pack/fpak_packer.cpp
 )
-target_include_directories(refletc_core
+target_include_directories(refletc_base
   PUBLIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
   PRIVATE
     "${CMAKE_BINARY_DIR}/generated"
 )
-target_include_directories(refletc_core SYSTEM
+target_include_directories(refletc_base SYSTEM
   PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/nlohmann_json/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/inja/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb"
 )
-target_link_libraries(refletc_core
+target_link_libraries(refletc_base
   PUBLIC
     fpak::fpak
     fmts::fmts
 )
 if(WIN32)
-  target_link_libraries(refletc_core PUBLIC bcrypt)
+  target_link_libraries(refletc_base PUBLIC bcrypt)
 endif()
 if(MSVC)
-  target_compile_options(refletc_core PRIVATE /W4 /EHsc /utf-8 /Os /Gy)
-  target_compile_definitions(refletc_core PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
+  target_compile_options(refletc_base PRIVATE /W4 /EHsc /utf-8 /Os /Gy)
+  target_compile_definitions(refletc_base PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX WIN32_LEAN_AND_MEAN)
 else()
-  target_compile_options(refletc_core PRIVATE -Wall -Wextra -Wpedantic -Os -ffunction-sections -fdata-sections)
+  target_compile_options(refletc_base PRIVATE -Wall -Wextra -Wpedantic -Os -ffunction-sections -fdata-sections)
 endif()
 
-add_executable(refletc src/compiler/main.cpp)
-target_link_libraries(refletc PRIVATE refletc_core)
+add_executable(refletc compiler/main.cpp)
+target_link_libraries(refletc PRIVATE refletc_base)
 if(MSVC)
   target_compile_options(refletc PRIVATE /W4 /EHsc /utf-8 /Os /Gy)
   target_link_options(refletc PRIVATE /OPT:REF /OPT:ICF)
@@ -172,7 +172,7 @@ if(REFLET_BUILD_COMPILER_ONLY)
 endif()
 
 # ==============================================================================
-# reflet — developer CLI (reuses refletc_core with zero duplicated logic)
+# reflet — developer CLI (reuses refletc_base with zero duplicated logic)
 # ==============================================================================
 
 # Resolve pure single-source-of-truth `reflet_kits/ota/ota_wire.h` without requiring Reflet::Base.
@@ -224,39 +224,39 @@ add_custom_command(
 # Reusable static library containing all CLI modules
 add_library(reflet_cli_base STATIC
   "${_REFLET_EMBEDDED_TEMPLATES_HEADER}"
-  src/cli/core/cli_context.cpp
-  src/cli/ota/patch_format.cpp
-  src/cli/platform/http_server.cpp
-  src/cli/platform/paths.cpp
-  src/cli/platform/process.cpp
-  src/cli/platform/terminal.cpp
-  src/cli/templates/scaffold_guard.cpp
-  src/cli/templates/template_engine.cpp
-  src/cli/github/auth/auth.cpp
-  src/cli/github/registry/kit_manifest.cpp
-  src/cli/github/registry/registry.cpp
-  src/cli/github/release/publish_client.cpp
-  src/cli/github/release/toolchain_versions.cpp
-  src/cli/github/release/upstream.cpp
-  src/cli/assets/fonts/font_registry.cpp
-  src/cli/assets/fonts/subsetter.cpp
-  src/cli/assets/icons/icon_generator.cpp
-  src/cli/assets/icons/icon_scanner.cpp
-  src/cli/commands/project/create_command.cpp
-  src/cli/commands/project/config_command.cpp
-  src/cli/commands/project/platform_command.cpp
-  src/cli/commands/project/platform_scaffold.cpp
-  src/cli/commands/build/build_command.cpp
-  src/cli/commands/build/dev_command.cpp
-  src/cli/commands/build/package_command.cpp
-  src/cli/commands/build/release_command.cpp
-  src/cli/commands/assets/assets_command.cpp
-  src/cli/commands/assets/font_command.cpp
-  src/cli/commands/ota/patch_command.cpp
-  src/cli/commands/ota/diff_command.cpp
-  src/cli/commands/registry/kit_command.cpp
-  src/cli/commands/env/doctor_command.cpp
-  src/cli/commands/env/setup_command.cpp
+  cli/base/cli_context.cpp
+  cli/ota/patch_format.cpp
+  cli/platform/http_server.cpp
+  cli/platform/paths.cpp
+  cli/platform/process.cpp
+  cli/platform/terminal.cpp
+  cli/templates/scaffold_guard.cpp
+  cli/templates/template_engine.cpp
+  cli/github/auth/auth.cpp
+  cli/github/registry/kit_manifest.cpp
+  cli/github/registry/registry.cpp
+  cli/github/release/publish_client.cpp
+  cli/github/release/toolchain_versions.cpp
+  cli/github/release/upstream.cpp
+  cli/assets/fonts/font_registry.cpp
+  cli/assets/fonts/subsetter.cpp
+  cli/assets/icons/icon_generator.cpp
+  cli/assets/icons/icon_scanner.cpp
+  cli/commands/project/create_command.cpp
+  cli/commands/project/config_command.cpp
+  cli/commands/project/platform_command.cpp
+  cli/commands/project/platform_scaffold.cpp
+  cli/commands/build/build_command.cpp
+  cli/commands/build/dev_command.cpp
+  cli/commands/build/package_command.cpp
+  cli/commands/build/release_command.cpp
+  cli/commands/assets/assets_command.cpp
+  cli/commands/assets/font_command.cpp
+  cli/commands/ota/patch_command.cpp
+  cli/commands/ota/diff_command.cpp
+  cli/commands/registry/kit_command.cpp
+  cli/commands/env/doctor_command.cpp
+  cli/commands/env/setup_command.cpp
 )
 
 # Vendored cross-platform standard OS directories library (sago007/PlatformFolders, MIT).
@@ -272,7 +272,7 @@ endif()
 
 target_link_libraries(reflet_cli_base
   PUBLIC
-    refletc_core
+    refletc_base
   PRIVATE
     reflet_platform_folders
 )
@@ -291,7 +291,7 @@ endif()
 
 target_include_directories(reflet_cli_base
   PUBLIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+    "${CMAKE_CURRENT_SOURCE_DIR}"
   PRIVATE
     "${CMAKE_BINARY_DIR}/generated"
 )
@@ -315,7 +315,7 @@ else()
 endif()
 
 # Standalone `reflet` CLI executable
-add_executable(reflet src/cli/main.cpp)
+add_executable(reflet cli/main.cpp)
 target_link_libraries(reflet PRIVATE reflet_cli_base)
 
 if(MSVC)

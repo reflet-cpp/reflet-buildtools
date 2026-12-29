@@ -1,6 +1,6 @@
+#include "cli/base/cli_context.h"
 #include "cli/commands/project/create_command.h"
 #include "cli/commands/registry/kit_command.h"
-#include "cli/core/cli_context.h"
 #include "cli/github/registry/kit_manifest.h"
 #include "cli/github/registry/registry.h"
 #include "cli/github/release/upstream.h"

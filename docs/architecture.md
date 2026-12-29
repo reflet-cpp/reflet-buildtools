@@ -1,67 +1,66 @@
 # Architecture
 
-`reflet-buildtools` builds two C++23 executables sharing one static core:
+`reflet-buildtools` builds two C++23 executables sharing one static compiler library:
 
-- `refletc` (`src/compiler/main.cpp` + `refletc_core`) — build-time compiler for shaders, asset embedding, `.fmts` baking, and `.fpak` packing. Can be built standalone with `-DREFLET_BUILD_COMPILER_ONLY=ON`.
-- `reflet` (`src/cli/main.cpp` + `reflet_cli_base`) — developer CLI linking `refletc_core` directly without duplicating compiler logic.
+- `refletc` (`compiler/main.cpp` + `refletc_base`) — build-time compiler for shaders, asset embedding, `.fmts` baking, and `.fpak` packing. Can be built standalone with `-DREFLET_BUILD_COMPILER_ONLY=ON`.
+- `reflet` (`cli/main.cpp` + `reflet_cli_base`) — developer CLI linking `refletc_base` directly without duplicating compiler logic.
 
 ```text
-src/
-  compiler/                 refletc_core + refletc executable
-    main.cpp                Standalone refletc entry point
-    driver/
-      compiler_cli.{h,cpp}  CLI dispatcher for shader, embed, font bake-fmts, and pack
-      process_runner.{h,cpp} Subprocess execution helper for shaderc and generators
-    shader/
-      shader_block_parser.{h,cpp}  Shader stage and block parser
-      shader_lowerer.{h,cpp}       Shader source lowering
-      shader_codegen.{h,cpp}       C++ header/source emitter for shaders
-      shader_cache_compiler.{h,cpp} shaderc invocation and content-addressed caching
-      shader_batch_builder.{h,cpp} Parallel manifest build with depfile and LZ4 output
-    embed/
-      file_embedder.{h,cpp}        Single and batched binary file embedding
-      font_embedder.{h,cpp}        Font list embedding (raw or LZ4 sidecars)
-      image_dimensions.{h,cpp}     Image header dimension reader
-      image_atlas_embedder.{h,cpp} Image atlas packing and embedding
-      stb_impl.cpp                 stb implementation unit
-    font/
-      fmts_baker.{h,cpp}           MTSDF .bin + .json to .fmts v1 serializer
-    pack/
-      fpak_packer.{h,cpp}          .fpak builder wrapper (none/lz4/zstd/lzma/auto, HMAC/Ed25519)
-    util/
-      fs_util.{h,cpp}              File I/O and path utilities
-      hex.{h,cpp}                  Hex encoding/decoding, key loading, OS CSPRNG
-      sha256.{h,cpp}               SHA-256 helper
-      template_render.{h,cpp}      Inja renderer for embedded resources/templates/compiler/*.inja
+compiler/                 refletc_base + refletc executable
+  main.cpp                Standalone refletc entry point
+  driver/
+    compiler_cli.{h,cpp}  CLI dispatcher for shader, embed, font bake-fmts, and pack
+    process_runner.{h,cpp} Subprocess execution helper for shaderc and generators
+  shader/
+    shader_block_parser.{h,cpp}  Shader stage and block parser
+    shader_lowerer.{h,cpp}       Shader source lowering
+    shader_codegen.{h,cpp}       C++ header/source emitter for shaders
+    shader_cache_compiler.{h,cpp} shaderc invocation and content-addressed caching
+    shader_batch_builder.{h,cpp} Parallel manifest build with depfile and LZ4 output
+  embed/
+    file_embedder.{h,cpp}        Single and batched binary file embedding
+    font_embedder.{h,cpp}        Font list embedding (raw or LZ4 sidecars)
+    image_dimensions.{h,cpp}     Image header dimension reader
+    image_atlas_embedder.{h,cpp} Image atlas packing and embedding
+    stb_impl.cpp                 stb implementation unit
+  font/
+    fmts_baker.{h,cpp}           MTSDF .bin + .json to .fmts v1 serializer
+  pack/
+    fpak_packer.{h,cpp}          .fpak builder wrapper (none/lz4/zstd/lzma/auto, HMAC/Ed25519)
+  util/
+    fs_util.{h,cpp}              File I/O and path utilities
+    hex.{h,cpp}                  Hex encoding/decoding, key loading, OS CSPRNG
+    sha256.{h,cpp}               SHA-256 helper
+    template_render.{h,cpp}      Inja renderer for embedded resources/templates/compiler/*.inja
 
-  cli/                      reflet_cli_base + reflet executable
-    main.cpp                CLI11 command tree and option wiring
-    core/
-      version.h             kCliVersion ("1.0.0")
-      cli_context.{h,cpp}   Reflet root discovery and toml++ loader
-    ota/
-      patch_format.{h,cpp}  .rpatch helpers on shared ota_wire.h and fpak
-    platform/
-      http_server.{h,cpp}   Local HTTP server helper
-      paths.{h,cpp}         OS cache/config directories and executable lookup
-      process.{h,cpp}       CreateProcessW / fork+execvp+poll process runner
-      terminal.{h,cpp}      Win32 VT + ANSI colors and status badges
-    templates/
-      scaffold_guard.{h,cpp} Safe file write/update guard for scaffolded projects
-      template_engine.{h,cpp} Template loader with override cascade
-    github/
-      auth/auth.{h,cpp}             Token cascade (env -> gh -> git credential) and redaction
-      registry/kit_manifest.{h,cpp} reflet-kit.toml loader, CMake inference, reflet.kits.cmake sync
-      registry/registry.{h,cpp}     Dynamic kits.json registry loader, updater, and resolver
-      release/publish_client.{h,cpp} reflet-ota-server HTTP and GitHub Releases client
-      release/toolchain_versions.{h,cpp} Pinned companion tool version metadata
-      release/upstream.{h,cpp}      upstream.json Schema v2 status, verify-map, generate, fetch, clean
-    assets/
-      fonts/font_registry.{h,cpp}   Fontsource, Bunny, Google, and custom JSON font registry client
-      fonts/subsetter.{h,cpp}       hb-subset / pyftsubset wrapper
-      icons/icon_generator.{h,cpp}  Cross-platform app icon generator from a master PNG
-      icons/icon_scanner.{h,cpp}    MaterialIcon scanner and reflet_used_icons.h emitter
-    commands/                       One module per top-level CLI command group
+cli/                      reflet_cli_base + reflet executable
+  main.cpp                CLI11 command tree and option wiring
+  base/
+    version.h             kCliVersion ("1.0.0")
+    cli_context.{h,cpp}   Reflet root discovery and toml++ loader
+  ota/
+    patch_format.{h,cpp}  .rpatch helpers on shared ota_wire.h and fpak
+  platform/
+    http_server.{h,cpp}   Local HTTP server helper
+    paths.{h,cpp}         OS cache/config directories and executable lookup
+    process.{h,cpp}       CreateProcessW / fork+execvp+poll process runner
+    terminal.{h,cpp}      Win32 VT + ANSI colors and status badges
+  templates/
+    scaffold_guard.{h,cpp} Safe file write/update guard for scaffolded projects
+    template_engine.{h,cpp} Template loader with override cascade
+  github/
+    auth/auth.{h,cpp}             Token cascade (env -> gh -> git credential) and redaction
+    registry/kit_manifest.{h,cpp} reflet-kit.toml loader, CMake inference, reflet.kits.cmake sync
+    registry/registry.{h,cpp}     Dynamic kits.json registry loader, updater, and resolver
+    release/publish_client.{h,cpp} reflet-ota-server HTTP and GitHub Releases client
+    release/toolchain_versions.{h,cpp} Pinned companion tool version metadata
+    release/upstream.{h,cpp}      upstream.json Schema v2 status, verify-map, generate, fetch, clean
+  assets/
+    fonts/font_registry.{h,cpp}   Fontsource, Bunny, Google, and custom JSON font registry client
+    fonts/subsetter.{h,cpp}       hb-subset / pyftsubset wrapper
+    icons/icon_generator.{h,cpp}  Cross-platform app icon generator from a master PNG
+    icons/icon_scanner.{h,cpp}    MaterialIcon scanner and reflet_used_icons.h emitter
+  commands/                       One module per top-level CLI command group
 ```
 
 ## Templates (`resources/templates/`)
