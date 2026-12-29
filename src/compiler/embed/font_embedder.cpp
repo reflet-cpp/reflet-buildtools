@@ -1,0 +1,94 @@
+#include "compiler/embed/font_embedder.h"
+
+#include "compiler/util/fs_util.h"
+#include "compiler/util/template_render.h"
+
+#include <nlohmann/json.hpp>
+#include <vector>
+
+namespace reflet::compiler {
+
+  namespace {
+
+    namespace fs = std::filesystem;
+
+    std::vector<std::string> readNonEmptyLines(const fs::path& list_path, std::string* err) {
+      std::string content;
+      if (!readTextFile(list_path, content, err)) {
+        return {};
+      }
+      std::vector<std::string> lines;
+      std::size_t pos = 0;
+      while (pos <= content.size()) {
+        std::size_t nl = content.find('\n', pos);
+        const bool has_nl = (nl != std::string::npos);
+        const std::size_t end = has_nl ? nl : content.size();
+        std::string_view line(content.data() + pos, end - pos);
+        if (!line.empty() && line.back() == '\r') {
+          line.remove_suffix(1u);
+        }
+        if (!line.empty()) {
+          lines.emplace_back(line);
+        }
+        if (!has_nl) {
+          break;
+        }
+        pos = nl + 1u;
+      }
+      return lines;
+    }
+
+  }  // namespace
+
+  bool embedFontRegistry(const EmbedRegistryOptions& opts, std::string* err) {
+    std::string read_err;
+    const auto files = readNonEmptyLines(opts.file_list_path, &read_err);
+    if (!read_err.empty()) {
+      if (err) {
+        *err = read_err;
+      }
+      return false;
+    }
+
+    nlohmann::json items = nlohmann::json::array();
+    for (const auto& f : files) {
+      const fs::path p(f);
+      const std::string fname = pathToUtf8(p.filename());
+      const std::string fname_wle = pathToUtf8(p.stem());  // Matches CMake NAME_WLE
+      const std::string var_name = makeCIdentifier(fname);
+      bool is_empty = false;
+      if (opts.use_cpp_embed) {
+        std::error_code ec;
+        const auto sz = fs::file_size(p, ec);
+        if (ec) {
+          if (err) {
+            *err = "Failed to stat font file for #embed: " + f;
+          }
+          return false;
+        }
+        is_empty = (sz == 0);
+      }
+      items.push_back({
+          {"name", fname_wle},
+          {"filename", fname},
+          {"var_name", var_name},
+          {"embed_path", pathToGenericUtf8(p)},
+          {"is_empty", is_empty},
+      });
+    }
+
+    nlohmann::json ctx = {
+        {"namespace", opts.var_namespace}, {"include_name", opts.include_name}, {"use_cpp_embed", opts.use_cpp_embed},
+        {"count", files.size()},           {"items", std::move(items)},
+    };
+
+    std::string hdr;
+    std::string src;
+    if (!renderCompilerTemplate("embed_fonts.h.inja", ctx, hdr, err) ||
+        !renderCompilerTemplate("embed_fonts.cpp.inja", ctx, src, err)) {
+      return false;
+    }
+    return writeFileIfChanged(opts.header_path, hdr, err) && writeFileIfChanged(opts.source_path, src, err);
+  }
+
+}  // namespace reflet::compiler

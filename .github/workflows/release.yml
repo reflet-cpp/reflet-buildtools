@@ -9,8 +9,136 @@ on:
 permissions: {}
 
 jobs:
-  build-release:
-    timeout-minutes: 15
+  build-compiler:
+    name: Build (refletc-${{ matrix.plat }})
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            preset: compiler-release
+            plat: linux-x64
+            ext: ""
+            archive: tar.gz
+          - os: ubuntu-24.04-arm
+            preset: compiler-release
+            plat: linux-arm64
+            ext: ""
+            archive: tar.gz
+          - os: windows-latest
+            preset: compiler-windows-msvc
+            plat: windows-x64
+            ext: ".exe"
+            archive: zip
+          - os: macos-15
+            preset: compiler-macos-arm64
+            plat: macos-arm64
+            ext: ""
+            archive: tar.gz
+          - os: macos-15-intel
+            preset: compiler-macos-x64
+            plat: macos-x64
+            ext: ""
+            archive: tar.gz
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+          token: ${{ secrets.REFLET_GITHUB_TOKEN || secrets.REFLET_REPO_TOKEN || github.token }}
+
+      - name: Resolve version
+        id: ver
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$(awk '/project\(reflet-cli/{f=1} f && /VERSION[[:space:]]+[0-9]/{print $3; exit}' CMakeLists.txt)"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Install build tools (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
+
+      - name: Install ninja (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+        run: brew list --formula ninja >/dev/null 2>&1 || brew install ninja
+
+      - name: Configure MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      - name: Ensure Ninja is available (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+            choco install ninja -y --no-progress
+          }
+
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} -DREFLET_BUILD_COMPILER_ONLY=ON -DREFLET_STATIC_FPAK_DEPS=ON -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }} --parallel
+
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }} --output-on-failure --timeout 60
+
+      - name: Strip binary (Linux)
+        if: runner.os == 'Linux'
+        run: strip --strip-all "build/${{ matrix.preset }}/bin/refletc${{ matrix.ext }}"
+
+      - name: Strip binary (macOS)
+        if: runner.os == 'macOS'
+        run: strip -x "build/${{ matrix.preset }}/bin/refletc${{ matrix.ext }}"
+
+      - name: Package (POSIX)
+        if: matrix.archive == 'tar.gz'
+        shell: bash
+        run: |
+          ASSET="refletc-${{ steps.ver.outputs.version }}-${{ matrix.plat }}.tar.gz"
+          mkdir -p dist
+          cp "build/${{ matrix.preset }}/bin/refletc${{ matrix.ext }}" dist/
+          cp LICENSE README.md dist/
+          tar -czf "${ASSET}" -C dist .
+          sha256sum "${ASSET}" > "${ASSET}.sha256"
+
+      - name: Package (Windows)
+        if: matrix.archive == 'zip'
+        shell: pwsh
+        run: |
+          $asset = "refletc-${{ steps.ver.outputs.version }}-${{ matrix.plat }}.zip"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "build/${{ matrix.preset }}/bin/refletc${{ matrix.ext }}" dist/
+          Copy-Item LICENSE, README.md dist/
+          Compress-Archive -Path dist/* -DestinationPath $asset -Force
+          $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLower()
+          "$hash  $asset" | Out-File -Encoding ascii "${asset}.sha256"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: refletc-${{ matrix.plat }}
+          path: |
+            *.tar.gz
+            *.tar.gz.sha256
+            *.zip
+            *.zip.sha256
+
+  build-cli:
+    name: Build (reflet-${{ matrix.plat }})
+    timeout-minutes: 25
     permissions:
       contents: read
     strategy:
@@ -72,16 +200,17 @@ jobs:
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
-      - name: Install system dependencies (Ubuntu)
+      - name: Install build tools (Ubuntu)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libssl-dev libzstd-dev liblzma-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build
 
-      - name: Install system dependencies (macOS)
+      - name: Install ninja (macOS)
         if: runner.os == 'macOS'
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
-        run: brew install ninja openssl@3 zstd xz pkg-config
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+        run: brew list --formula ninja >/dev/null 2>&1 || brew install ninja
 
       - name: Configure MSVC environment
         if: runner.os == 'Windows'
@@ -95,13 +224,8 @@ jobs:
             choco install ninja -y --no-progress
           }
 
-      - name: Configure (macOS)
-        if: runner.os == 'macOS'
-        run: cmake --preset ${{ matrix.preset }} -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" -DCMAKE_PREFIX_PATH="$(brew --prefix zstd);$(brew --prefix xz)"
-
-      - name: Configure (Linux/Windows)
-        if: runner.os != 'macOS'
-        run: cmake --preset ${{ matrix.preset }}
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} -DREFLET_STATIC_FPAK_DEPS=ON
 
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }} --parallel
@@ -142,132 +266,9 @@ jobs:
             *.zip
             *.zip.sha256
 
-  build-tool-lite:
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            preset: lite-release
-            plat: linux-x64
-            ext: ""
-            archive: tar.gz
-          - os: ubuntu-24.04-arm
-            preset: lite-release
-            plat: linux-arm64
-            ext: ""
-            archive: tar.gz
-          - os: windows-latest
-            preset: lite-windows-msvc
-            plat: windows-x64
-            ext: ".exe"
-            archive: zip
-          - os: macos-15
-            preset: lite-macos-arm64
-            plat: macos-arm64
-            ext: ""
-            archive: tar.gz
-          - os: macos-15-intel
-            preset: lite-macos-x64
-            plat: macos-x64
-            ext: ""
-            archive: tar.gz
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: false
-          persist-credentials: false
-
-      - name: Resolve version
-        id: ver
-        shell: bash
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-          else
-            VERSION="$(awk '/project\(reflet-cli/{f=1} f && /VERSION[[:space:]]+[0-9]/{print $3; exit}' CMakeLists.txt)"
-          fi
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-
-      - name: Install Ninja (Ubuntu)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
-
-      - name: Install Ninja (macOS)
-        if: runner.os == 'macOS'
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-        run: brew install ninja
-
-      - name: Configure MSVC environment
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
-
-      - name: Ensure Ninja is available (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
-            choco install ninja -y --no-progress
-          }
-
-      - name: Configure
-        run: cmake --preset ${{ matrix.preset }} -DREFLET_CLI_LITE_ONLY=ON -DCMAKE_BUILD_TYPE=Release
-
-      - name: Build
-        run: cmake --build --preset ${{ matrix.preset }} --parallel
-
-      - name: Test
-        run: ctest --preset ${{ matrix.preset }} --output-on-failure --timeout 60
-
-      - name: Strip binary (Linux)
-        if: runner.os == 'Linux'
-        run: strip --strip-all "build/${{ matrix.preset }}/bin/reflet-tool${{ matrix.ext }}"
-
-      - name: Strip binary (macOS)
-        if: runner.os == 'macOS'
-        run: strip -x "build/${{ matrix.preset }}/bin/reflet-tool${{ matrix.ext }}"
-
-      - name: Package (POSIX)
-        if: matrix.archive == 'tar.gz'
-        shell: bash
-        run: |
-          ASSET="reflet-tool-${{ steps.ver.outputs.version }}-${{ matrix.plat }}.tar.gz"
-          mkdir -p dist
-          cp "build/${{ matrix.preset }}/bin/reflet-tool${{ matrix.ext }}" dist/
-          cp LICENSE README.md dist/
-          tar -czf "${ASSET}" -C dist .
-          sha256sum "${ASSET}" > "${ASSET}.sha256"
-
-      - name: Package (Windows)
-        if: matrix.archive == 'zip'
-        shell: pwsh
-        run: |
-          $asset = "reflet-tool-${{ steps.ver.outputs.version }}-${{ matrix.plat }}.zip"
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item "build/${{ matrix.preset }}/bin/reflet-tool${{ matrix.ext }}" dist/
-          Copy-Item LICENSE, README.md dist/
-          Compress-Archive -Path dist/* -DestinationPath $asset -Force
-          $hash = (Get-FileHash $asset -Algorithm SHA256).Hash.ToLower()
-          "$hash  $asset" | Out-File -Encoding ascii "${asset}.sha256"
-
-      - name: Upload artifact
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: reflet-tool-${{ matrix.plat }}
-          path: |
-            *.tar.gz
-            *.tar.gz.sha256
-            *.zip
-            *.zip.sha256
-
   publish:
-    needs: [build-release, build-tool-lite]
+    name: Publish GitHub Release
+    needs: [build-compiler, build-cli]
     permissions:
       contents: write
     runs-on: ubuntu-latest

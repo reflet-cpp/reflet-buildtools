@@ -1,6 +1,7 @@
 /build/
 out/
 CMake//build/
+cmake_test_discovery_*.json
 *.fpak
 *.rpatch
 *.fmts

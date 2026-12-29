@@ -57,40 +57,46 @@ endfunction()
 
 _reflet_cli_resolve_gtest()
 
-add_executable(reflet_tool_tests
-  tool/test_sha256.cpp
-  tool/test_shader_parser.cpp
-  tool/test_shader_lower_and_codegen.cpp
-  tool/test_shader_cache_compiler.cpp
+add_executable(refletc_tests
+  compiler/shader/test_sha256.cpp
+  compiler/shader/test_shader_parser.cpp
+  compiler/shader/test_shader_lower_and_codegen.cpp
+  compiler/shader/test_shader_cache_compiler.cpp
+  compiler/embed/test_embed_resources_fonts_images.cpp
+  compiler/font/test_fmts_baker.cpp
+  compiler/pack/test_fpak_packer.cpp
 )
-target_include_directories(reflet_tool_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(reflet_tool_tests PRIVATE reflet_tool_core GTest::gtest_main)
-target_compile_definitions(reflet_tool_tests PRIVATE
-  REFLET_TOOL_BIN_PATH="$<TARGET_FILE:reflet-tool>"
+target_include_directories(refletc_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(refletc_tests PRIVATE refletc_core GTest::gtest_main)
+target_compile_definitions(refletc_tests PRIVATE
+  REFLETC_BIN_PATH="$<TARGET_FILE:refletc>"
 )
 
 if(MSVC)
-  target_compile_options(reflet_tool_tests PRIVATE /W4 /EHsc /utf-8)
+  target_compile_options(refletc_tests PRIVATE /W4 /EHsc /utf-8)
 else()
-  target_compile_options(reflet_tool_tests PRIVATE -Wall -Wextra -Wpedantic)
+  target_compile_options(refletc_tests PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
-gtest_discover_tests(reflet_tool_tests)
+gtest_discover_tests(refletc_tests
+  PROPERTIES
+    TIMEOUT 60
+)
 
-if(REFLET_CLI_LITE_ONLY)
+if(REFLET_BUILD_COMPILER_ONLY)
   return()
 endif()
 
 add_executable(reflet_cli_tests
-  ota/test_crypto_and_fpak.cpp
-  ota/test_patch_and_diff.cpp
-  assets/test_fmts_and_icons.cpp
-  assets/test_fonts.cpp
-  commands/test_project_and_scaffold.cpp
-  commands/test_build_dev_package.cpp
-  commands/test_cli_smoke.cpp
-  github/test_registry_and_kits.cpp
-  platform/test_http_server_and_paths.cpp
+  cli/ota/test_crypto_and_fpak.cpp
+  cli/ota/test_patch_and_diff.cpp
+  cli/assets/test_fonts.cpp
+  cli/assets/test_icons.cpp
+  cli/commands/test_project_and_scaffold.cpp
+  cli/commands/test_build_dev_package.cpp
+  cli/commands/test_cli_smoke.cpp
+  cli/github/test_registry_and_kits.cpp
+  cli/platform/test_http_server_and_paths.cpp
 )
 target_include_directories(reflet_cli_tests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(reflet_cli_tests PRIVATE reflet_cli_base GTest::gtest_main)

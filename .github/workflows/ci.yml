@@ -9,19 +9,107 @@ permissions:
   contents: read
 
 jobs:
-  build-and-test:
+  format:
+    name: Format (clang-format)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install clang-format
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang-format
+
+      - name: Check formatting against .clang-format
+        run: |
+          find src tests -type f \( -name '*.h' -o -name '*.hpp' -o -name '*.cpp' \) -print0 \
+            | xargs -0 clang-format --dry-run --Werror
+
+  compiler:
+    name: Compiler refletc (${{ matrix.label }})
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - label: Linux x64
+            os: ubuntu-latest
+            preset: compiler-release
+          - label: Windows MSVC x64
+            os: windows-latest
+            preset: compiler-windows-msvc
+          - label: macOS Apple Silicon arm64
+            os: macos-15
+            preset: compiler-macos-arm64
+          - label: macOS Intel x86_64
+            os: macos-15-intel
+            preset: compiler-macos-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Install system dependencies (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build libssl-dev libzstd-dev liblzma-dev pkg-config
+
+      - name: Install system dependencies (macOS)
+        if: runner.os == 'macOS'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+        run: |
+          for pkg in ninja openssl@3 zstd xz pkg-config; do
+            brew list --formula "$pkg" >/dev/null 2>&1 || brew install "$pkg"
+          done
+
+      - name: Configure MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+
+      - name: Ensure Ninja is available (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+            choco install ninja -y --no-progress
+          }
+
+      - name: Configure (macOS)
+        if: runner.os == 'macOS'
+        run: cmake --preset ${{ matrix.preset }} -DREFLET_BUILD_COMPILER_ONLY=ON -DOPENSSL_ROOT_DIR="$(brew --prefix openssl@3)" -DCMAKE_PREFIX_PATH="$(brew --prefix zstd);$(brew --prefix xz)"
+
+      - name: Configure (Linux/Windows)
+        if: runner.os != 'macOS'
+        run: cmake --preset ${{ matrix.preset }} -DREFLET_BUILD_COMPILER_ONLY=ON
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }} --parallel
+
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }} --output-on-failure --timeout 60
+
+  cli:
+    name: CLI reflet (${{ matrix.label }})
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Linux x64
+            os: ubuntu-latest
             preset: release
-          - os: windows-latest
+          - label: Windows MSVC x64
+            os: windows-latest
             preset: windows-msvc
-          - os: macos-15
+          - label: macOS Apple Silicon arm64
+            os: macos-15
             preset: macos-arm64
-          - os: macos-15-intel
+          - label: macOS Intel x86_64
+            os: macos-15-intel
             preset: macos-x64
     runs-on: ${{ matrix.os }}
     env:
@@ -44,14 +132,18 @@ jobs:
 
       - name: Install system dependencies (Ubuntu)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libssl-dev libzstd-dev liblzma-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build libssl-dev libzstd-dev liblzma-dev pkg-config
 
       - name: Install system dependencies (macOS)
         if: runner.os == 'macOS'
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
           HOMEBREW_NO_INSTALL_CLEANUP: "1"
-        run: brew install ninja openssl@3 zstd xz pkg-config
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+        run: |
+          for pkg in ninja openssl@3 zstd xz pkg-config; do
+            brew list --formula "$pkg" >/dev/null 2>&1 || brew install "$pkg"
+          done
 
       - name: Configure MSVC environment
         if: runner.os == 'Windows'
@@ -78,56 +170,3 @@ jobs:
 
       - name: Test
         run: ctest --preset ${{ matrix.preset }} --output-on-failure --timeout 60
-
-  tool-lite:
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: ubuntu-latest
-            preset: lite-release
-          - os: windows-latest
-            preset: lite-windows-msvc
-          - os: macos-15
-            preset: lite-macos-arm64
-          - os: macos-15-intel
-            preset: lite-macos-x64
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: false
-          persist-credentials: false
-
-      - name: Install Ninja (Ubuntu)
-        if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
-
-      - name: Install Ninja (macOS)
-        if: runner.os == 'macOS'
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-          HOMEBREW_NO_INSTALL_CLEANUP: "1"
-        run: brew install ninja
-
-      - name: Configure MSVC environment
-        if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
-
-      - name: Ensure Ninja is available (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
-            choco install ninja -y --no-progress
-          }
-
-      - name: Configure
-        run: cmake --preset ${{ matrix.preset }} -DREFLET_CLI_LITE_ONLY=ON
-
-      - name: Build
-        run: cmake --build --preset ${{ matrix.preset }} --parallel
-
-      - name: Test
-        run: ctest --preset ${{ matrix.preset }} --output-on-failure --timeout 60 -R reflet_tool_tests

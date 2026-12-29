@@ -1,9 +1,13 @@
 # EmbedTemplates.cmake — Pure CMake template embedder (zero Python).
 # Usage:
-#   cmake -DTEMPLATES_DIR=<dir> -DOUTPUT_FILE=<header.h> -P cmake/EmbedTemplates.cmake
+#   cmake -DTEMPLATES_DIR=<dir> -DOUTPUT_FILE=<header.h> [-DNAMESPACE=<ns>] -P cmake/EmbedTemplates.cmake
 
 if(NOT DEFINED TEMPLATES_DIR OR NOT DEFINED OUTPUT_FILE)
   message(FATAL_ERROR "EmbedTemplates.cmake requires -DTEMPLATES_DIR and -DOUTPUT_FILE")
+endif()
+
+if(NOT DEFINED NAMESPACE OR "${NAMESPACE}" STREQUAL "")
+  set(NAMESPACE "reflet::cli::embedded_templates")
 endif()
 
 get_filename_component(_out_dir "${OUTPUT_FILE}" DIRECTORY)
@@ -18,7 +22,7 @@ string(APPEND _out "#include <array>\n")
 string(APPEND _out "#include <cstddef>\n")
 string(APPEND _out "#include <span>\n")
 string(APPEND _out "#include <string_view>\n\n")
-string(APPEND _out "namespace reflet::cli::embedded_templates {\n\n")
+string(APPEND _out "namespace ${NAMESPACE} {\n\n")
 string(APPEND _out "  struct Entry {\n")
 string(APPEND _out "    std::string_view path;\n")
 string(APPEND _out "    std::string_view content;\n")
@@ -53,6 +57,6 @@ string(APPEND _out "  }};\n\n")
 string(APPEND _out "  [[nodiscard]] inline std::span<const Entry> all() noexcept {\n")
 string(APPEND _out "    return kEntries;\n")
 string(APPEND _out "  }\n\n")
-string(APPEND _out "}  // namespace reflet::cli::embedded_templates\n")
+string(APPEND _out "}  // namespace ${NAMESPACE}\n")
 
 file(WRITE "${OUTPUT_FILE}" "${_out}")
