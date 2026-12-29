@@ -1,3 +1,4 @@
+#include "cli/base/version.h"
 #include "cli/platform/process.h"
 
 #include <gtest/gtest.h>
@@ -14,7 +15,7 @@ namespace {
   TEST(RefletCliSmoke, CliBinarySmoke) {
     const std::string bin = REFLET_CLI_BIN_PATH;
     const auto ver = cli::runProcess({bin, "--version"});
-    EXPECT_TRUE(ver.launched && ver.exit_code == 0 && ver.stdout_text.find("1.0.0") != std::string::npos);
+    EXPECT_TRUE(ver.launched && ver.exit_code == 0 && ver.stdout_text.find(cli::kCliVersion) != std::string::npos);
 
     const auto doc = cli::runProcess({bin, "doctor", "--json"});
     EXPECT_TRUE(doc.launched);

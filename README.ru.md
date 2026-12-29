@@ -39,7 +39,7 @@ ctest --preset release --output-on-failure
 
 ### Сборка только компилятора (`refletc`)
 
-Чтобы собрать только `refletc` без зависимостей CLI (`toml++`, `CLI11`, `reflet-ota`, `PlatformFolders`), используйте `-DREFLET_BUILD_COMPILER_ONLY=ON` или пресет `compiler-release`:
+Чтобы собрать только `refletc` без зависимостей CLI (`toml++`, `CLI11`, `PlatformFolders` и встроенного заголовка `ota_wire.h`), используйте `-DREFLET_BUILD_COMPILER_ONLY=ON` или пресет `compiler-release`:
 
 ```bash
 cmake --preset compiler-release
@@ -48,6 +48,17 @@ ctest --preset compiler-release --output-on-failure
 ```
 
 Исполняемый файл: `build/compiler-release/bin/refletc` (`.exe` на Windows). Для Windows и macOS предусмотрены пресеты `compiler-windows-msvc`, `windows-msvc`, `compiler-macos-arm64`, `compiler-macos-x64`, `macos-arm64` и `macos-x64`.
+
+## Android-рантайм и плагин Gradle
+
+Интеграция для Android находится в `android/` и публикуется в Maven Central под группой `io.github.reflet-cpp`:
+
+- **`android/runtime`** — `io.github.reflet-cpp:reflet-android` (Kotlin AAR с `RefletActivity`, мостами платформы и `consumer-rules.pro`).
+- **`android/gradle-plugin`** — `io.github.reflet-cpp:reflet-gradle-plugin` и маркер плагина `io.github.reflet-cpp.android` (Java 17 Gradle-плагин с KeepSync-синхронизацией JNI/R8 и поддержкой герметичного кеша).
+
+## Миграции, обновления и герметичный кеш
+
+`reflet` поддерживает миграцию схем (`reflet migrate`), обновление проекта и инструментов (`reflet upgrade`), фиксацию зависимостей (`[[dependencies]]` и `reflet.lock`), а также герметичное хранение тулчейнов внутри проекта через `--local-cache` или `[toolchain] storage = "project"`.
 
 ## Поддерживаемые платформы
 

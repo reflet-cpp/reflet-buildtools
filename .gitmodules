@@ -4,9 +4,6 @@
 [submodule "third_party/fmts"]
 	path = third_party/fmts
 	url = https://github.com/WeekAhrin/fmts.git
-[submodule "third_party/reflet-ota"]
-	path = third_party/reflet-ota
-	url = https://github.com/reflet-cpp/reflet-ota.git
 [submodule "third_party/cli11"]
 	path = third_party/cli11
 	url = https://github.com/CLIUtils/CLI11.git

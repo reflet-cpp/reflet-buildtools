@@ -5,6 +5,11 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      publish_maven:
+        type: boolean
+        default: false
+        description: "Upload Android AAR & Gradle Plugin bundles to Maven Central"
 
 permissions: {}
 
@@ -213,8 +218,9 @@ jobs:
           GH_TOKEN: ${{ secrets.REFLET_GITHUB_TOKEN || secrets.REFLET_REPO_TOKEN || github.token }}
         shell: bash
         run: |
-          if [ ! -d "../reflet-registry" ]; then
-            git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${REFLET_GIT_ORG}/reflet-registry.git" ../reflet-registry
+          if [ ! -d "../reflet-registry" ] && [ -n "${GH_TOKEN}" ]; then
+            git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${REFLET_GIT_ORG}/reflet-registry.git" ../reflet-registry \
+              || echo "Warning: reflet-registry unavailable in this context"
           fi
 
       - name: Resolve version
@@ -297,9 +303,9 @@ jobs:
   publish-android:
     name: Build & Publish Android AAR & Gradle Plugin (${{ github.ref_name }})
     permissions:
-      contents: write
+      contents: read
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -316,18 +322,50 @@ jobs:
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: "9.9.4"
 
       - name: Build Central staging bundles (AAR & Gradle plugin)
         env:
           SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
           SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+          SHOULD_PUBLISH: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.publish_maven == true }}
+        shell: bash
         run: |
+          if [[ "${SHOULD_PUBLISH}" == "true" && -z "${SIGNING_KEY}" ]]; then
+            echo "ERROR: SIGNING_KEY secret is required for Maven Central publication" >&2
+            exit 1
+          fi
           GRADLE_ARGS=(--no-daemon)
           if [[ -n "${{ vars.REFLET_MAVEN_GROUP }}" ]]; then
             GRADLE_ARGS+=("-PrefletMavenGroup=${{ vars.REFLET_MAVEN_GROUP }}")
           fi
           (cd android/runtime && gradle packageCentralBundle "${GRADLE_ARGS[@]}")
           (cd android/gradle-plugin && gradle packageCentralBundle "${GRADLE_ARGS[@]}")
+          for z in \
+            android/runtime/build/distributions/*-central-bundle.zip \
+            android/gradle-plugin/build/distributions/*-central-bundle.zip; do
+            echo "=== Verifying ${z} ==="
+            LIST="$(unzip -Z1 "${z}")"
+            echo "${LIST}"
+            if echo "${LIST}" | grep -q 'maven-metadata\.xml'; then
+              echo "ERROR: ${z} contains forbidden maven-metadata.xml*" >&2
+              exit 1
+            fi
+            for suffix in '-sources.jar' '-javadoc.jar' '.pom'; do
+              if ! echo "${LIST}" | grep -q "${suffix}\$"; then
+                echo "ERROR: ${z} missing *${suffix}" >&2
+                exit 1
+              fi
+            done
+            if [[ -n "${SIGNING_KEY}" ]]; then
+              if ! echo "${LIST}" | grep -q '\.asc$'; then
+                echo "ERROR: ${z} missing GPG .asc signatures" >&2
+                exit 1
+              fi
+            fi
+            (cd "$(dirname "${z}")" && sha256sum "$(basename "${z}")" > "$(basename "${z}").sha256")
+          done
 
       - name: Upload Android bundles artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -335,24 +373,36 @@ jobs:
           name: reflet-android-central-bundles
           path: |
             android/runtime/build/distributions/*-central-bundle.zip
+            android/runtime/build/distributions/*-central-bundle.zip.sha256
             android/gradle-plugin/build/distributions/*-central-bundle.zip
+            android/gradle-plugin/build/distributions/*-central-bundle.zip.sha256
 
       - name: Upload bundles to Sonatype Central Portal
         env:
           CENTRAL_USERNAME: ${{ secrets.CENTRAL_USERNAME }}
           CENTRAL_PASSWORD: ${{ secrets.CENTRAL_PASSWORD }}
-        if: env.CENTRAL_USERNAME != '' && env.CENTRAL_PASSWORD != ''
+        if: (startsWith(github.ref, 'refs/tags/v') || inputs.publish_maven == true) && env.CENTRAL_USERNAME != '' && env.CENTRAL_PASSWORD != ''
         shell: bash
         run: |
           AUTH="$(printf '%s:%s' "${CENTRAL_USERNAME}" "${CENTRAL_PASSWORD}" | base64 -w0)"
           for bundle in \
             android/runtime/build/distributions/*-central-bundle.zip \
             android/gradle-plugin/build/distributions/*-central-bundle.zip; do
-            echo "Uploading ${bundle} to Sonatype Central Portal..."
-            curl -fsSL -X POST \
+            NAME="$(basename "${bundle}" .zip)"
+            echo "Uploading ${NAME} to Sonatype Central Portal..."
+            RESPONSE="$(mktemp)"
+            HTTP_CODE="$(curl -sS -o "${RESPONSE}" -w '%{http_code}' -X POST \
               -H "Authorization: Bearer ${AUTH}" \
               -F "bundle=@${bundle}" \
-              "https://central.sonatype.com/api/v1/publisher/upload?publishingType=AUTOMATIC"
+              "https://central.sonatype.com/api/v1/publisher/upload?publishingType=AUTOMATIC&name=${NAME}")"
+            echo "HTTP ${HTTP_CODE} — deployment response:"
+            cat "${RESPONSE}"
+            echo ""
+            rm -f "${RESPONSE}"
+            if [[ "${HTTP_CODE}" -lt 200 || "${HTTP_CODE}" -ge 300 ]]; then
+              echo "ERROR: Sonatype Central Portal upload failed for ${NAME} (HTTP ${HTTP_CODE})" >&2
+              exit 1
+            fi
           done
 
   publish:

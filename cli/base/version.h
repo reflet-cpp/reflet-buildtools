@@ -7,7 +7,7 @@
 
 namespace reflet::cli {
 
-  inline constexpr std::string_view kCliVersion = "1.0.0";
+  inline constexpr std::string_view kCliVersion = "1.0.1";
   inline constexpr std::string_view kCliName = "reflet";
   inline constexpr std::string_view kCompilerName = "refletc";
 

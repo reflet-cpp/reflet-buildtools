@@ -20,7 +20,12 @@ namespace {
     cli::CliContext ctx;
     cli::KitRegistry reg;
     std::string err;
-    ASSERT_TRUE(cli::loadKitRegistry(ctx, reg, err)) << err;
+    if (!cli::loadKitRegistry(ctx, reg, err)) {
+      if (!fs::is_directory(fs::path("..") / "reflet-registry")) {
+        GTEST_SKIP() << "reflet-registry unavailable: " << err;
+      }
+      FAIL() << err;
+    }
     EXPECT_EQ(reg.schema_version, 1);
     EXPECT_NE(reg.find("material"), nullptr);
     EXPECT_NE(reg.find("cupertino"), nullptr);

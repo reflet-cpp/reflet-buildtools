@@ -65,6 +65,16 @@ android {
 
 val stagingDir = layout.buildDirectory.dir("staging-deploy")
 
+val javadocJar by tasks.registering(Jar::class) {
+  archiveClassifier.set("javadoc")
+  from(layout.projectDirectory.file("../../LICENSE")) {
+    into("META-INF")
+  }
+  from(layout.projectDirectory.file("../../README.md")) {
+    into("META-INF")
+  }
+}
+
 publishing {
   publications {
     create<MavenPublication>("release") {
@@ -74,14 +84,15 @@ publishing {
       afterEvaluate {
         from(components["release"])
       }
+      artifact(javadocJar)
       pom {
         name.set("Reflet Android Runtime")
         description.set("RefletActivity and platform bridges hosting a Reflet native application on Android.")
         url.set("https://github.com/reflet-cpp/reflet-buildtools")
         licenses {
           license {
-            name.set("PolyForm Small Business License 1.0.0")
-            url.set("https://polyformproject.org/licenses/small-business/1.0.0")
+            name.set("The Apache License, Version 2.0")
+            url.set("https://www.apache.org/licenses/LICENSE-2.0.txt")
           }
         }
         developers {
@@ -120,11 +131,21 @@ signing {
   }
 }
 
+val cleanStaging by tasks.registering(Delete::class) {
+  delete(stagingDir)
+}
+
+tasks.named("publishReleasePublicationToCentralStagingRepository") {
+  mustRunAfter(cleanStaging)
+}
+
 tasks.register<Zip>("packageCentralBundle") {
   group = "publishing"
   description = "Packages the Maven Central staging repository for Sonatype Central Portal upload."
-  dependsOn("publishReleasePublicationToCentralStagingRepository")
-  from(stagingDir)
+  dependsOn(cleanStaging, "publishReleasePublicationToCentralStagingRepository")
+  from(stagingDir) {
+    exclude("**/maven-metadata.xml*")
+  }
   archiveFileName.set("$resolvedArtifact-$resolvedVersion-central-bundle.zip")
   destinationDirectory.set(layout.buildDirectory.dir("distributions"))
 }

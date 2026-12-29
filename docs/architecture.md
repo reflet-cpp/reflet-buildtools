@@ -57,7 +57,7 @@ compiler/                 refletc_base + refletc executable
 cli/                      reflet_cli_base + reflet executable
   main.cpp                CLI11 command tree and option wiring
   base/
-    version.h             kCliVersion ("1.0.0")
+    version.h             kCliVersion ("1.0.1")
     cli_context.{h,cpp}   Reflet root discovery and toml++ loader
   ota/
     patch_format.{h,cpp}  .rpatch helpers on shared ota_wire.h and fpak
@@ -117,7 +117,7 @@ External kits resolve from `kits/<id>` (submodule), sibling `../<sibling_dir>`, 
 
 - `fpak` (`WeekAhrin/fpak`) — `.fpak` v1 reader, builder, LZ4/Zstd/LZMA compression and binary delta codec, CRC-32, FNV-1a 64, SHA-256/HMAC, and RFC 8032 Ed25519
 - `fmts` (`WeekAhrin/fmts`) — `.fmts` v1 MTSDF font atlas reader and writer
-- `reflet-ota` (`reflet-cpp/reflet-ota`, CLI only) — shared `ota_wire.h` metadata and ABI contract definitions
+- `reflet_ota_wire` (vendored header, CLI only) — shared `ota_wire.h` metadata and ABI contract definitions (optional override via `REFLET_OTA_DIR`, sibling `../reflet-ota`, or `Reflet::Kit::OtaWire`)
 - `cli11` (`CLIUtils/CLI11` `v2.4.2`, BSD-3-Clause, CLI only) — command-line parser
 - `inja` (MIT) — template engine used by both `refletc` and `reflet`
 - `nlohmann_json` (`nlohmann/json` `v3.11.3`, MIT) — JSON parser and serializer

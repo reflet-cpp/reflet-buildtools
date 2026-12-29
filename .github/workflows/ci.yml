@@ -127,8 +127,9 @@ jobs:
           GH_TOKEN: ${{ secrets.REFLET_GITHUB_TOKEN || secrets.REFLET_REPO_TOKEN || github.token }}
         shell: bash
         run: |
-          if [ ! -d "../reflet-registry" ]; then
-            git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${REFLET_GIT_ORG}/reflet-registry.git" ../reflet-registry
+          if [ ! -d "../reflet-registry" ] && [ -n "${GH_TOKEN}" ]; then
+            git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${REFLET_GIT_ORG}/reflet-registry.git" ../reflet-registry \
+              || echo "Warning: reflet-registry unavailable in this context"
           fi
 
       - name: Install system dependencies (Ubuntu)
@@ -171,3 +172,59 @@ jobs:
 
       - name: Test
         run: ctest --preset ${{ matrix.preset }} --output-on-failure --timeout 60
+
+  android:
+    name: Android (AAR & Gradle Plugin)
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@322202652572546148e48712945f269254745158 # v3.2.2
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          gradle-version: "9.9.4"
+
+      - name: Build and verify Central bundles
+        shell: bash
+        run: |
+          (cd android/runtime && gradle packageCentralBundle --no-daemon)
+          (cd android/gradle-plugin && gradle packageCentralBundle --no-daemon)
+          for z in \
+            android/runtime/build/distributions/*-central-bundle.zip \
+            android/gradle-plugin/build/distributions/*-central-bundle.zip; do
+            echo "=== Checking ${z} ==="
+            LIST="$(unzip -Z1 "${z}")"
+            echo "${LIST}"
+            if echo "${LIST}" | grep -q 'maven-metadata\.xml'; then
+              echo "ERROR: ${z} contains maven-metadata.xml*" >&2
+              exit 1
+            fi
+            for suffix in '-sources.jar' '-javadoc.jar' '.pom'; do
+              if ! echo "${LIST}" | grep -q "${suffix}\$"; then
+                echo "ERROR: ${z} missing *${suffix}" >&2
+                exit 1
+              fi
+            done
+          done
+          unzip -Z1 android/runtime/build/distributions/*-central-bundle.zip | grep -q '\.aar$' || {
+            echo "ERROR: runtime bundle missing .aar" >&2
+            exit 1
+          }
+          unzip -Z1 android/gradle-plugin/build/distributions/*-central-bundle.zip | grep -q 'gradle\.plugin-.*\.pom$' || {
+            echo "ERROR: plugin bundle missing marker .pom" >&2
+            exit 1
+          }

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(reflet-buildtools VERSION 1.0.0 LANGUAGES C CXX)
+project(reflet-buildtools VERSION 1.0.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -199,6 +199,7 @@ endif()
 # ==============================================================================
 
 # Resolve pure single-source-of-truth `reflet_kits/ota/ota_wire.h` without requiring Reflet::Base.
+# Priority: explicit REFLET_OTA_DIR -> sibling ../reflet-ota -> find_package -> vendored third_party/reflet_ota_wire.
 set(_reflet_ota_include_dir "")
 if(NOT "${REFLET_OTA_DIR}" STREQUAL "")
   if(EXISTS "${REFLET_OTA_DIR}/reflet_kits/ota/ota_wire.h")
@@ -206,25 +207,16 @@ if(NOT "${REFLET_OTA_DIR}" STREQUAL "")
   else()
     message(FATAL_ERROR "REFLET_OTA_DIR was explicitly set to '${REFLET_OTA_DIR}', missing reflet_kits/ota/ota_wire.h.")
   endif()
-elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/reflet-ota/reflet_kits/ota/ota_wire.h")
-  set(_reflet_ota_include_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/reflet-ota")
 elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../reflet-ota/reflet_kits/ota/ota_wire.h")
   set(_reflet_ota_include_dir "${CMAKE_CURRENT_SOURCE_DIR}/../reflet-ota")
 else()
   find_package(RefletKitOta CONFIG QUIET)
   if(TARGET Reflet::Kit::OtaWire)
     set(_reflet_ota_include_dir "")
-  elseif(NOT REFLET_OFFLINE)
-    FetchContent_Declare(
-      reflet_ota_wire
-      GIT_REPOSITORY "https://github.com/${REFLET_GIT_ORG}/reflet-ota.git"
-      GIT_TAG main
-      GIT_SHALLOW TRUE
-    )
-    FetchContent_Populate(reflet_ota_wire)
-    set(_reflet_ota_include_dir "${reflet_ota_wire_SOURCE_DIR}")
+  elseif(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_party/reflet_ota_wire/reflet_kits/ota/ota_wire.h")
+    set(_reflet_ota_include_dir "${CMAKE_CURRENT_SOURCE_DIR}/third_party/reflet_ota_wire")
   else()
-    message(FATAL_ERROR "Dependency 'reflet-ota' (ota_wire.h) not found locally and REFLET_OFFLINE=ON.")
+    message(FATAL_ERROR "Missing vendored third_party/reflet_ota_wire/reflet_kits/ota/ota_wire.h.")
   endif()
 endif()
 

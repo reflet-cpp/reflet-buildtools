@@ -13,6 +13,6 @@ dependencyResolutionManagement {
   }
 }
 
-// Coordinates (`dev.reflet:reflet-android`) are declared in build.gradle.kts; `rootProject.name` is the artifactId
+// Coordinates (`io.github.reflet-cpp:reflet-android`) are declared in build.gradle.kts; `rootProject.name` is the artifactId
 // that composite builds (`includeBuild`) substitute for the Maven dependency.
 rootProject.name = "reflet-android"

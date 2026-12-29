@@ -39,7 +39,7 @@ Output binaries: `build/release/bin/reflet` and `build/release/bin/refletc` (`.e
 
 ### Compiler-only build (`refletc`)
 
-Build `refletc` alone without CLI dependencies (`toml++`, `CLI11`, `reflet-ota`, or `PlatformFolders`) using `-DREFLET_BUILD_COMPILER_ONLY=ON` or the `compiler-release` preset:
+Build `refletc` alone without CLI dependencies (`toml++`, `CLI11`, `PlatformFolders`, or the vendored `ota_wire.h` contract) using `-DREFLET_BUILD_COMPILER_ONLY=ON` or the `compiler-release` preset:
 
 ```bash
 cmake --preset compiler-release
@@ -48,6 +48,17 @@ ctest --preset compiler-release --output-on-failure
 ```
 
 Output binary: `build/compiler-release/bin/refletc` (`.exe` on Windows). Matching presets exist for Windows (`compiler-windows-msvc`, `windows-msvc`) and macOS (`compiler-macos-arm64`, `compiler-macos-x64`, `macos-arm64`, `macos-x64`).
+
+## Android runtime & Gradle plugin
+
+The Android platform integration ships from `android/` and publishes to Maven Central under `io.github.reflet-cpp`:
+
+- **`android/runtime`** — `io.github.reflet-cpp:reflet-android` (Kotlin AAR containing `RefletActivity` and platform bridges, bundling `consumer-rules.pro`).
+- **`android/gradle-plugin`** — `io.github.reflet-cpp:reflet-gradle-plugin` and plugin marker `io.github.reflet-cpp.android` (pure Java 17 Gradle plugin integrating KeepSync post-link JNI/R8 pruning and hermetic cache wiring).
+
+## Project tooling & hermetic cache
+
+`reflet` supports schema migrations (`reflet migrate`), companion tool and project upgrades (`reflet upgrade`), declarative dependency locking (`[[dependencies]]` and `reflet.lock`), and project-local hermetic tool storage via `--local-cache` or `[toolchain] storage = "project"`.
 
 ## Supported platforms
 
