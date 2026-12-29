@@ -1,6 +1,6 @@
-build/
+/build/
 out/
-CMake/build/
+CMake//build/
 *.fpak
 *.rpatch
 *.fmts
