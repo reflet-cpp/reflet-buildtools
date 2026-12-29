@@ -59,18 +59,12 @@ ctest --preset compiler-release --output-on-failure
 
 ## Документация
 
-| Документ | Описание |
-| --- | --- |
-| [Индекс документации](docs/README.md) | Обзор всех руководств и справочников. |
-| [Проекты и платформы](docs/projects-and-platforms.md) | Настройка окружения (`doctor`/`setup`), `reflet create`, `reflet.toml`, платформы, `build` и `run`. |
-| [Шрифты](docs/fonts.md) | Поиск и скачивание шрифтов, кастомные JSON-источники, сабсеттинг и сборка `.fmts`. |
-| [Ассеты и иконки](docs/assets-and-icons.md) | Скачивание upstream-ассетов, lock-файлы, стриппинг иконок, генерация иконок и `.fpak`. |
-| [Киты и реестр](docs/kits-and-registry.md) | Подключение официальных и сторонних китов через `reflet kit add` или CMake. |
-| [Шейдеры и компилятор](docs/shaders-and-compiler.md) | Пайплайн `refletc`, бинарники в `bin/` и интеграция с CMake. |
-| [Схемы](docs/schemas.md) | JSON-схемы в `schemas/`, автодополнение `#:schema` и команда `reflet schema`. |
-| [OTA и упаковка](docs/ota-and-packaging.md) | Формат `.fpak`, сжатие LZ4/Zstd/LZMA, патчи `.rpatch` и подписи Ed25519. |
-| [Команды](docs/commands.md) | Полный справочник подкоманд и флагов `reflet` и `refletc`. |
-| [Архитектура](docs/architecture.md) | Структура модулей (`compiler/`, `cli/`, `bin/`, `schemas/`, `resources/templates/`) и зависимости. |
+Полный список руководств — в [индексе документации](docs/README.md).
+
+- **Старт и справочник:** [проекты и платформы](docs/projects-and-platforms.md), [команды](docs/commands.md) и [архитектура](docs/architecture.md).
+- **Шрифты и ассеты:** [шрифты](docs/fonts.md) и [ассеты и иконки](docs/assets-and-icons.md).
+- **Киты, шейдеры и схемы:** [киты и реестр](docs/kits-and-registry.md), [шейдеры и компилятор](docs/shaders-and-compiler.md) и [схемы](docs/schemas.md).
+- **Дистрибуция:** [OTA и упаковка](docs/ota-and-packaging.md).
 
 ## Лицензия
 
