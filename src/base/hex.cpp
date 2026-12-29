@@ -9,8 +9,9 @@
 #include <system_error>
 
 #if defined(_WIN32)
-#include <bcrypt.h>
 #include <windows.h>
+
+#include <bcrypt.h>
 #endif
 
 namespace reflet::cli {

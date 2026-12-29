@@ -29,6 +29,15 @@ jobs:
           submodules: recursive
           token: ${{ secrets.REFLET_GITHUB_TOKEN || secrets.REFLET_REPO_TOKEN || github.token }}
 
+      - name: Checkout sibling reflet-registry for tests
+        env:
+          GH_TOKEN: ${{ secrets.REFLET_GITHUB_TOKEN || secrets.REFLET_REPO_TOKEN || github.token }}
+        shell: bash
+        run: |
+          if [ ! -d "../reflet-registry" ]; then
+            git clone --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${REFLET_GIT_ORG}/reflet-registry.git" ../reflet-registry
+          fi
+
       - name: Install system dependencies (Ubuntu)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y ninja-build libssl-dev libzstd-dev liblzma-dev pkg-config
