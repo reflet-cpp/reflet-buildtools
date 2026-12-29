@@ -54,6 +54,22 @@
       }
     },
     {
+      "name": "macos-x64",
+      "displayName": "macOS x64 Release",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/macos-x64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_OSX_ARCHITECTURES": "x86_64",
+        "REFLET_CLI_BUILD_TESTS": "ON"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      }
+    },
+    {
       "name": "lite-release",
       "displayName": "Lite Release (Ninja, zero-dependency reflet-tool)",
       "generator": "Ninja",
@@ -97,6 +113,23 @@
         "lhs": "${hostSystemName}",
         "rhs": "Darwin"
       }
+    },
+    {
+      "name": "lite-macos-x64",
+      "displayName": "Lite macOS x64 Release (zero-dependency reflet-tool)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/lite-macos-x64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_OSX_ARCHITECTURES": "x86_64",
+        "REFLET_CLI_LITE_ONLY": "ON",
+        "REFLET_CLI_BUILD_TESTS": "ON"
+      },
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      }
     }
   ],
   "buildPresets": [
@@ -104,9 +137,11 @@
     { "name": "release", "configurePreset": "release" },
     { "name": "windows-msvc", "configurePreset": "windows-msvc" },
     { "name": "macos-arm64", "configurePreset": "macos-arm64" },
+    { "name": "macos-x64", "configurePreset": "macos-x64" },
     { "name": "lite-release", "configurePreset": "lite-release" },
     { "name": "lite-windows-msvc", "configurePreset": "lite-windows-msvc" },
-    { "name": "lite-macos-arm64", "configurePreset": "lite-macos-arm64" }
+    { "name": "lite-macos-arm64", "configurePreset": "lite-macos-arm64" },
+    { "name": "lite-macos-x64", "configurePreset": "lite-macos-x64" }
   ],
   "testPresets": [
     {
@@ -130,6 +165,11 @@
       "output": { "outputOnFailure": true }
     },
     {
+      "name": "macos-x64",
+      "configurePreset": "macos-x64",
+      "output": { "outputOnFailure": true }
+    },
+    {
       "name": "lite-release",
       "configurePreset": "lite-release",
       "output": { "outputOnFailure": true }
@@ -142,6 +182,11 @@
     {
       "name": "lite-macos-arm64",
       "configurePreset": "lite-macos-arm64",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "lite-macos-x64",
+      "configurePreset": "lite-macos-x64",
       "output": { "outputOnFailure": true }
     }
   ]
