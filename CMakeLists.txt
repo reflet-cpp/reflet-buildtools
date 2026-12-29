@@ -20,6 +20,10 @@ set(REFLET_OTA_DIR "" CACHE PATH "Explicit path to standalone reflet-ota reposit
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+if(REFLET_OFFLINE AND NOT REFLET_STATIC_FPAK_DEPS)
+  set(FPAK_ALLOW_FETCHCONTENT OFF CACHE BOOL "" FORCE)
+endif()
+
 # When building portable release binaries, force fpak to compile and statically
 # link bundled aws-lc, xz, and zstd instead of host OpenSSL/liblzma/libzstd.
 if(REFLET_STATIC_FPAK_DEPS)
@@ -34,7 +38,7 @@ endif()
 # 4-tier zero-conflict dependency cascade:
 #   explicit override -> in-tree submodule (third_party/<name>) -> sibling (../<name>)
 #   -> find_package(<pkg> CONFIG QUIET) -> FetchContent (when NOT REFLET_OFFLINE)
-function(_reflet_cli_resolve_dep dep_name target_alias explicit_var pkg_name repo_name)
+function(_reflet_cli_resolve_dep dep_name target_alias explicit_var pkg_name repo_name git_org)
   if(TARGET ${target_alias})
     return()
   endif()
@@ -71,15 +75,15 @@ function(_reflet_cli_resolve_dep dep_name target_alias explicit_var pkg_name rep
 
   FetchContent_Declare(
     ${dep_name}
-    GIT_REPOSITORY "https://github.com/${REFLET_GIT_ORG}/${repo_name}.git"
+    GIT_REPOSITORY "https://github.com/${git_org}/${repo_name}.git"
     GIT_TAG main
     GIT_SHALLOW TRUE
   )
   FetchContent_MakeAvailable(${dep_name})
 endfunction()
 
-_reflet_cli_resolve_dep(fpak fpak::fpak REFLET_FPAK_DIR fpak fpak)
-_reflet_cli_resolve_dep(fmts fmts::fmts REFLET_FMTS_DIR fmts fmts)
+_reflet_cli_resolve_dep(fpak fpak::fpak REFLET_FPAK_DIR fpak fpak WeekAhrin)
+_reflet_cli_resolve_dep(fmts fmts::fmts REFLET_FMTS_DIR fmts fmts WeekAhrin)
 
 # Embed compiler `.inja` templates for `refletc` (zero Python).
 file(GLOB_RECURSE REFLETC_TEMPLATE_FILES CONFIGURE_DEPENDS
@@ -240,9 +244,28 @@ add_custom_command(
   VERBATIM
 )
 
+# Embed all default SVG icons into a single header using pure CMake (zero Python).
+file(GLOB_RECURSE REFLET_CLI_ICON_FILES CONFIGURE_DEPENDS
+  "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/*.svg"
+)
+set(_REFLET_EMBEDDED_ICONS_HEADER "${CMAKE_BINARY_DIR}/generated/embedded_icons.h")
+add_custom_command(
+  OUTPUT "${_REFLET_EMBEDDED_ICONS_HEADER}"
+  COMMAND "${CMAKE_COMMAND}"
+    "-DTEMPLATES_DIR=${CMAKE_CURRENT_SOURCE_DIR}/resources/icons"
+    "-DOUTPUT_FILE=${_REFLET_EMBEDDED_ICONS_HEADER}"
+    "-DNAMESPACE=reflet::cli::embedded_icons"
+    "-DGLOB_PATTERN=*.svg"
+    -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedTemplates.cmake"
+  DEPENDS ${REFLET_CLI_ICON_FILES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedTemplates.cmake"
+  COMMENT "Embedding Reflet default SVG icons"
+  VERBATIM
+)
+
 # Reusable static library containing all CLI modules
 add_library(reflet_cli_base STATIC
   "${_REFLET_EMBEDDED_TEMPLATES_HEADER}"
+  "${_REFLET_EMBEDDED_ICONS_HEADER}"
   cli/base/cli_context.cpp
   cli/ota/patch_format.cpp
   cli/platform/http_server.cpp
@@ -324,6 +347,7 @@ target_include_directories(reflet_cli_base SYSTEM
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/cli11/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/inja/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/stb"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/nanosvg"
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/platform_folders"
 )
 

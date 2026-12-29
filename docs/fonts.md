@@ -85,7 +85,7 @@ Use `reflet assets strip` (backed by `hb-subset`) to shrink text and icon fonts 
 
 ```bash
 reflet assets strip \
-  --src src \
+  --src app \
   --out build/stripped_fonts \
   --text-font assets/fonts/Inter-Regular.ttf \
   --unicode-ranges U+0020-007E,U+0400-04FF

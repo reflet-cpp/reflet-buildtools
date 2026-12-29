@@ -35,28 +35,51 @@ namespace reflet::cli {
     if (!loadTomlFile(toml_path, doc, err_out)) {
       return false;
     }
-    const std::string src_rel = doc.at_path("assets.icon.source").value_or(std::string(""));
-    if (src_rel.empty()) {
+    const std::string src_rel =
+        doc.at_path("icons.source").value_or(doc.at_path("assets.icon.source").value_or(std::string("")));
+    const std::string fg_rel = doc.at_path("icons.foreground").value_or(std::string(""));
+    if (src_rel.empty() && fg_rel.empty()) {
       return true;
     }
     const fs::path proj_dir = toml_path.parent_path().empty() ? fs::path(".") : toml_path.parent_path();
-    const fs::path src_path = fs::path(src_rel).is_absolute() ? fs::path(src_rel) : (proj_dir / src_rel);
-    const auto src_bytes = readAllBytes(src_path);
-    if (!src_bytes) {
-      err_out = "Configured [assets.icon].source not found: " + pathToUtf8(src_path);
+    std::vector<uint8_t> hash_input;
+    auto appendFileBytes = [&](const std::string& rel, const char* label, bool required) -> bool {
+      if (rel.empty()) {
+        return true;
+      }
+      const fs::path p = fs::path(rel).is_absolute() ? fs::path(rel) : (proj_dir / rel);
+      const auto bytes = readAllBytes(p);
+      if (!bytes) {
+        if (required) {
+          err_out = std::string("Configured ") + label + " not found: " + pathToUtf8(p);
+          return false;
+        }
+        return true;
+      }
+      hash_input.insert(hash_input.end(), bytes->begin(), bytes->end());
+      return true;
+    };
+    if (!appendFileBytes(src_rel, "[icons].source", true) || !appendFileBytes(fg_rel, "[icons].foreground", true)) {
       return false;
     }
-    const std::string mono_rel = doc.at_path("assets.icon.monochrome").value_or(std::string(""));
-    const std::string bg = doc.at_path("assets.icon.background").value_or(std::string("#1E293B"));
+    const std::string mono_rel =
+        doc.at_path("icons.monochrome").value_or(doc.at_path("assets.icon.monochrome").value_or(std::string("")));
+    const std::string bg = doc.at_path("icons.background")
+                               .value_or(doc.at_path("assets.icon.background").value_or(std::string("#DCE1E9")));
+    const std::string theme_color = doc.at_path("icons.theme_color").value_or(std::string(""));
+    const bool adaptive = doc.at_path("icons.adaptive").value_or(true);
 
-    std::vector<uint8_t> hash_input = *src_bytes;
-    hash_input.insert(hash_input.end(), bg.begin(), bg.end());
-    if (!mono_rel.empty()) {
-      const fs::path mono_path = fs::path(mono_rel).is_absolute() ? fs::path(mono_rel) : (proj_dir / mono_rel);
-      if (const auto mb = readAllBytes(mono_path)) {
-        hash_input.insert(hash_input.end(), mb->begin(), mb->end());
+    if (!appendFileBytes(mono_rel, "[icons].monochrome", false)) {
+      return false;
+    }
+    if (!bg.empty() && bg.front() != '#') {
+      if (!appendFileBytes(bg, "[icons].background", false)) {
+        return false;
       }
     }
+    hash_input.insert(hash_input.end(), bg.begin(), bg.end());
+    hash_input.insert(hash_input.end(), theme_color.begin(), theme_color.end());
+    hash_input.push_back(adaptive ? 1u : 0u);
     const auto digest = fpak::Sha256::hash(hash_input);
     const std::string digest_hex = reflet::compiler::toHex(digest);
 
@@ -71,9 +94,19 @@ namespace reflet::cli {
     AssetsIconsOptions iopts;
     iopts.project_dir = pathToUtf8(proj_dir);
     iopts.config_file = pathToUtf8(toml_path);
-    iopts.source = pathToUtf8(src_path);
+    if (!src_rel.empty()) {
+      const fs::path src_path = fs::path(src_rel).is_absolute() ? fs::path(src_rel) : (proj_dir / src_rel);
+      iopts.source = pathToUtf8(src_path);
+    }
+    if (!fg_rel.empty()) {
+      const fs::path fg_path = fs::path(fg_rel).is_absolute() ? fs::path(fg_rel) : (proj_dir / fg_rel);
+      iopts.foreground = pathToUtf8(fg_path);
+    }
     iopts.monochrome = mono_rel;
     iopts.background = bg;
+    iopts.theme_color = theme_color;
+    iopts.adaptive = adaptive;
+    iopts.adaptive_explicit = true;
     if (runAssetsIconsCommand(ctx, iopts) != 0) {
       err_out = "Auto icon generation failed.";
       return false;
@@ -149,7 +182,12 @@ namespace reflet::cli {
       sopts.src_dirs = scan_dirs;
       if (sopts.src_dirs.empty()) {
         std::error_code dec;
-        sopts.src_dirs.emplace_back((fs::is_directory("src", dec) && !dec) ? "src" : ".");
+        if (fs::is_directory("app", dec) && !dec) {
+          sopts.src_dirs.emplace_back("app");
+        } else {
+          dec.clear();
+          sopts.src_dirs.emplace_back((fs::is_directory("src", dec) && !dec) ? "src" : ".");
+        }
       }
       sopts.out_dir = "assets/stripped";
       sopts.ranges = ranges;

@@ -35,8 +35,12 @@ namespace reflet::cli {
 
   struct AssetsIconsOptions {
     std::string source{};
+    std::string foreground{};
     std::string monochrome{};
-    std::string background{"#1E293B"};
+    std::string background{};
+    std::string theme_color{};
+    bool adaptive{true};
+    bool adaptive_explicit{false};
     std::string platforms{};
     std::string project_dir{"."};
     std::string config_file{"reflet.toml"};

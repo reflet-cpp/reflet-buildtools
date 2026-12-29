@@ -32,9 +32,9 @@ Scan C++ sources for `MaterialIcon::*` and `materialIconFromName("...")` referen
 
 ```bash
 reflet assets strip \
-  --src src \
+  --src app \
   --out build/stripped_assets \
-  --emit-header src/generated/reflet_used_icons.h \
+  --emit-header app/generated/reflet_used_icons.h \
   --icons-font assets/fonts/MaterialSymbolsRounded.ttf \
   --text-font assets/fonts/Inter-Regular.ttf
 ```
@@ -43,18 +43,19 @@ To allow copying full fonts when `hb-subset` is unavailable during local prototy
 
 ## Generate cross-platform app icons
 
-Generate icons for Android (including adaptive/monochrome layers), macOS, Windows, Linux, and Web from a single master PNG:
+Generate icons for Android (including adaptive VectorDrawable + monochrome layers), macOS, Windows, Linux (scalable SVG + hicolor PNGs), and Web (`favicon.svg`, `favicon.ico`, PWA icons, `manifest.webmanifest`) from `.svg`, `.png`, `.jpg`, or the built-in default Mid Gray Duo Reflet icon when no source is passed:
 
 ```bash
-reflet assets icons \
-  --source assets/icon.png \
-  --monochrome assets/icon-mono.png \
-  --background "#0A84FF" \
+reflet icons generate \
+  --source assets/icon.svg \
+  --foreground assets/icon-fg.svg \
+  --monochrome assets/icon-mono.svg \
+  --background "#DCE1E9" \
   --platforms all \
   --project .
 ```
 
-Limit output to specific platforms with `--platforms android,linux,windows`.
+You can also configure layers in `reflet.toml` under `[icons]` (`source`, `foreground`, `background`, `monochrome`, `adaptive`, `theme_color`). Limit output to specific platforms with `--platforms android,linux,windows`.
 
 ## Pack `.fpak` bundles
 

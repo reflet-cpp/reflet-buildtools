@@ -103,7 +103,8 @@ namespace {
     EXPECT_TRUE(fs::is_regular_file(multi / "linux" / "multiapp.desktop"));
     EXPECT_TRUE(fs::is_regular_file(multi / "web" / "index.html"));
 
-    const auto multi_main = cli::readAllText(multi / "src" / "main.cpp");
+    const auto multi_main = cli::readAllText(multi / "app" / "main.cpp");
+    EXPECT_FALSE(fs::exists(multi / "src"));
     ASSERT_TRUE(multi_main.has_value());
     EXPECT_NE(multi_main->find("class MultiAppApp final : public reflet::Application"), std::string::npos);
     EXPECT_NE(multi_main->find("REFLET_APP(MultiAppApp)"), std::string::npos);
@@ -115,7 +116,11 @@ namespace {
     EXPECT_NE(multi_cm->find("cmake/reflet_bootstrap.cmake"), std::string::npos);
     ASSERT_TRUE(multi_bs.has_value());
     EXPECT_NE(multi_bs->find("if(ANDROID)"), std::string::npos);
-    EXPECT_NE(multi_bs->find("add_library(MultiApp SHARED src/main.cpp)"), std::string::npos);
+    EXPECT_NE(multi_bs->find("add_library(MultiApp SHARED app/main.cpp)"), std::string::npos);
+    EXPECT_NE(multi_bs->find("add_dependencies(MultiApp RefletFpakBundle)"), std::string::npos);
+    const auto multi_cfg = cli::readAllText(multi / "reflet.config.cmake");
+    ASSERT_TRUE(multi_cfg.has_value());
+    EXPECT_NE(multi_cfg->find("FPAK_ASSETS ${CMAKE_SOURCE_DIR}/assets"), std::string::npos);
     EXPECT_EQ(multi_bs->find("android_bridge.cpp"), std::string::npos);
     EXPECT_NE(multi_bs->find("elseif(EMSCRIPTEN)"), std::string::npos);
     EXPECT_NE(multi_bs->find("MACOSX_BUNDLE TRUE"), std::string::npos);
@@ -124,6 +129,15 @@ namespace {
 
     const auto man = cli::readAllText(multi / "android" / "app" / "src" / "main" / "AndroidManifest.xml");
     EXPECT_TRUE(man.has_value() && man->find("android.permission.INTERNET") != std::string::npos);
+    EXPECT_TRUE(man.has_value() && man->find("android:icon=\"@mipmap/ic_launcher\"") != std::string::npos);
+    EXPECT_TRUE(fs::is_regular_file(multi / "android" / "app" / "src" / "main" / "res" / "drawable" /
+                                    "ic_launcher_foreground.xml"));
+    EXPECT_TRUE(fs::is_regular_file(multi / "android" / "app" / "src" / "main" / "res" / "drawable" /
+                                    "ic_launcher_monochrome.xml"));
+    EXPECT_TRUE(fs::is_regular_file(multi / "android" / "app" / "src" / "main" / "res" / "drawable" /
+                                    "ic_launcher_background.xml"));
+    EXPECT_TRUE(fs::is_regular_file(multi / "linux" / "icons" / "hicolor" / "scalable" / "apps" / "multiapp.svg"));
+    EXPECT_TRUE(fs::is_regular_file(multi / "web" / "favicon.svg"));
 
     // 2. Single-platform create -> no other folders -> platform add android -> platform remove android --delete
     cli::CreateOptions single_opts;
@@ -179,7 +193,7 @@ namespace {
     ASSERT_TRUE(orig_cm.has_value());
     EXPECT_TRUE(cli::writeAllText(cm_path, *orig_cm + "\n# USER_CUSTOM_CMAKE\n"));
 
-    const fs::path main_path = proj / "src" / "main.cpp";
+    const fs::path main_path = proj / "app" / "main.cpp";
     const auto orig_main = cli::readAllText(main_path);
     ASSERT_TRUE(orig_main.has_value());
     EXPECT_TRUE(cli::writeAllText(main_path, *orig_main + "\n// USER_CUSTOM_MAIN\n"));

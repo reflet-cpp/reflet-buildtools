@@ -108,7 +108,6 @@ int main(int argc, char** argv) {
 
   reflet::cli::AssetsFetchOptions assets_fetch_opts;
   reflet::cli::AssetsStripOptions assets_strip_opts;
-  reflet::cli::AssetsIconsOptions assets_icons_opts;
 
   struct AssetsPackArgs {
     std::string in_dir;
@@ -362,17 +361,37 @@ int main(int argc, char** argv) {
     clean->add_option("--dir", assets_clean_dir, "Assets directory containing .reflet_assets.lock.json")->required();
     clean->callback([&]() { exit_code = reflet::cli::runAssetsCleanCommand(ctx, assets_clean_dir); });
 
-    auto* icons = assets->add_subcommand("icons", "Generate cross-platform app icons from a master PNG");
-    icons->add_option("--source", assets_icons_opts.source, "Master square PNG icon path (e.g. 1024x1024)");
-    icons->add_option("--monochrome", assets_icons_opts.monochrome,
-                      "Optional monochrome foreground PNG for Android 13+");
-    icons->add_option("--background", assets_icons_opts.background,
-                      "Adaptive/PWA background hex color (default: #1E293B)");
-    icons->add_option("--platforms", assets_icons_opts.platforms,
-                      "Target platforms CSV (default: all existing platform folders)");
-    icons->add_option("--project", assets_icons_opts.project_dir, "Project directory (default: .)");
-    icons->add_option("--config", assets_icons_opts.config_file, "Path to reflet.toml");
-    icons->callback([&]() { exit_code = reflet::cli::runAssetsIconsCommand(ctx, assets_icons_opts); });
+    auto registerIconFlags = [&](CLI::App* cmd, const std::shared_ptr<reflet::cli::AssetsIconsOptions>& iopts) {
+      cmd->add_option("--source", iopts->source,
+                      "Master icon path (.svg, .png, or .jpg; omit for built-in default Reflet icon)");
+      cmd->add_option("--foreground", iopts->foreground,
+                      "Optional separate adaptive foreground layer (.svg, .png, or .jpg)");
+      cmd->add_option("--monochrome", iopts->monochrome, "Optional Android 13+ monochrome layer (.svg, .png, or .jpg)");
+      cmd->add_option("--background", iopts->background,
+                      "Adaptive/PWA background hex color (#RRGGBB) or image/SVG path (default: #DCE1E9)");
+      cmd->add_option("--theme-color", iopts->theme_color, "PWA manifest theme_color (default: #DCE1E9)");
+      auto* no_adaptive = cmd->add_flag("--no-adaptive", "Disable Android adaptive icon layers");
+      cmd->add_option("--platforms", iopts->platforms, "Target platforms CSV (default: all existing platform folders)");
+      cmd->add_option("--project", iopts->project_dir, "Project directory (default: .)");
+      cmd->add_option("--config", iopts->config_file, "Path to reflet.toml");
+      cmd->callback([&, iopts, no_adaptive]() {
+        if (no_adaptive->count() > 0) {
+          iopts->adaptive = false;
+          iopts->adaptive_explicit = true;
+        }
+        exit_code = reflet::cli::runAssetsIconsCommand(ctx, *iopts);
+      });
+    };
+
+    auto icons_opts_ptr = std::make_shared<reflet::cli::AssetsIconsOptions>();
+    auto* icons = assets->add_subcommand("icons", "Generate cross-platform app icons (SVG, PNG, JPG, or default)");
+    registerIconFlags(icons, icons_opts_ptr);
+
+    auto* top_icons = app.add_subcommand("icons", "Generate cross-platform app icons (SVG, PNG, JPG, or default)");
+    top_icons->require_subcommand(1);
+    auto top_icons_opts = std::make_shared<reflet::cli::AssetsIconsOptions>();
+    auto* icons_gen = top_icons->add_subcommand("generate", "Generate platform app icons from SVG/PNG/JPG or default");
+    registerIconFlags(icons_gen, top_icons_opts);
 
     auto assets_sync_opts = std::make_shared<reflet::cli::AssetsSyncOptions>();
     auto* sync = assets->add_subcommand("sync", "Generate human-readable reflet.assets.lock manifest in project root");

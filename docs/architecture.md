@@ -115,8 +115,8 @@ External kits resolve from `kits/<id>` (submodule), sibling `../<sibling_dir>`, 
 
 ## Dependencies (`third_party/`)
 
-- `fpak` (`reflet-cpp/fpak`) — `.fpak` v1 reader, builder, LZ4/Zstd/LZMA compression and binary delta codec, CRC-32, FNV-1a 64, SHA-256/HMAC, and RFC 8032 Ed25519
-- `fmts` (`reflet-cpp/fmts`) — `.fmts` v1 MTSDF font atlas reader and writer
+- `fpak` (`WeekAhrin/fpak`) — `.fpak` v1 reader, builder, LZ4/Zstd/LZMA compression and binary delta codec, CRC-32, FNV-1a 64, SHA-256/HMAC, and RFC 8032 Ed25519
+- `fmts` (`WeekAhrin/fmts`) — `.fmts` v1 MTSDF font atlas reader and writer
 - `reflet-ota` (`reflet-cpp/reflet-ota`, CLI only) — shared `ota_wire.h` metadata and ABI contract definitions
 - `cli11` (`CLIUtils/CLI11` `v2.4.2`, BSD-3-Clause, CLI only) — command-line parser
 - `inja` (MIT) — template engine used by both `refletc` and `reflet`

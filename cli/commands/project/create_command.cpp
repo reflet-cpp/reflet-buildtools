@@ -1,6 +1,7 @@
 #include "cli/commands/project/create_command.h"
 
 #include "cli/assets/fonts/font_registry.h"
+#include "cli/assets/icons/icon_generator.h"
 #include "cli/commands/project/config_command.h"
 #include "cli/commands/project/platform_scaffold.h"
 #include "cli/github/registry/kit_manifest.h"
@@ -244,7 +245,7 @@ namespace reflet::cli {
       reflet_path = "../reflet";
     }
 
-    fs::create_directories(project_dir / "src", ec);
+    fs::create_directories(project_dir / "app", ec);
     fs::create_directories(project_dir / "assets", ec);
 
     std::vector<std::string> platforms;
@@ -346,7 +347,7 @@ namespace reflet::cli {
                            tctx, ScaffoldPolicy::Generated, lock, wopts, report, err) &&
         renderAndWriteFile(project_dir, "common/CMakePresets.json.inja", "CMakePresets.json", tctx,
                            ScaffoldPolicy::UserOwned, lock, wopts, report, err) &&
-        renderAndWriteFile(project_dir, main_tpl, "src/main.cpp", tctx, ScaffoldPolicy::UserOwned, lock, wopts, report,
+        renderAndWriteFile(project_dir, main_tpl, "app/main.cpp", tctx, ScaffoldPolicy::UserOwned, lock, wopts, report,
                            err) &&
         renderAndWriteFile(project_dir, "common/gitignore.inja", ".gitignore", tctx, ScaffoldPolicy::UserOwned, lock,
                            wopts, report, err) &&
@@ -357,6 +358,28 @@ namespace reflet::cli {
       return 1;
     }
     report.record("assets/.gitkeep", ScaffoldAction::Created);
+
+    // Generate built-in default Mid Gray Duo Reflet icons for all enabled platforms before scaffolding platform
+    // manifests so AndroidManifest.xml / Info.plist / app.rc / .desktop / index.html automatically set has_icon = true.
+    {
+      IconGenOptions icon_opts;
+      icon_opts.project_dir = project_dir;
+      icon_opts.background_hex = "#DCE1E9";
+      icon_opts.background = "#DCE1E9";
+      icon_opts.app_name = opts.name;
+      icon_opts.slug = projectSlug(opts.name);
+      icon_opts.theme_color = (opts.tmpl == "cupertino") ? "#F2F2F7" : "#DCE1E9";
+      icon_opts.adaptive = true;
+      icon_opts.platforms = platforms;
+      IconGenResult icon_res;
+      if (!generateAppIcons(icon_opts, icon_res, err)) {
+        std::fprintf(stderr, "ERROR: Failed generating default app icons: %s\n", err.c_str());
+        return 1;
+      }
+      for (const auto& f : icon_res.generated_files) {
+        report.record(f, ScaffoldAction::Created);
+      }
+    }
 
     PlatformScaffoldOptions sopts;
     sopts.name = opts.name;

@@ -52,7 +52,7 @@ if(COMMAND reflet_link_project_kits)
 endif()
 
 if(ANDROID)
-  add_library({{ cmake_target }} SHARED src/main.cpp)
+  add_library({{ cmake_target }} SHARED app/main.cpp)
   set_target_properties({{ cmake_target }} PROPERTIES OUTPUT_NAME "{{ slug }}")
   target_link_libraries({{ cmake_target }} PRIVATE
     android
@@ -62,7 +62,7 @@ if(ANDROID)
     reflet_project_kits
   )
 elseif(EMSCRIPTEN)
-  add_executable({{ cmake_target }} src/main.cpp)
+  add_executable({{ cmake_target }} app/main.cpp)
   set_target_properties({{ cmake_target }} PROPERTIES SUFFIX ".html")
   target_link_options({{ cmake_target }} PRIVATE
     "-sUSE_WEBGL2=1"
@@ -76,7 +76,7 @@ elseif(EMSCRIPTEN)
     reflet_project_kits
   )
 else()
-  add_executable({{ cmake_target }} src/main.cpp)
+  add_executable({{ cmake_target }} app/main.cpp)
   if(APPLE)
     set_target_properties({{ cmake_target }} PROPERTIES
       MACOSX_BUNDLE TRUE
@@ -138,6 +138,9 @@ endif()
 
 # Stage generated .fpak bundle and assets/ for each platform packaging layout.
 if(REFLET_FPAK_OUTPUT AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets")
+  if(TARGET RefletFpakBundle)
+    add_dependencies({{ cmake_target }} RefletFpakBundle)
+  endif()
   if(ANDROID)
     add_custom_command(TARGET {{ cmake_target }} POST_BUILD
       COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/assets"

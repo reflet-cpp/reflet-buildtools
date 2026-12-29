@@ -1,9 +1,9 @@
 [submodule "third_party/fpak"]
 	path = third_party/fpak
-	url = https://github.com/reflet-cpp/fpak.git
+	url = https://github.com/WeekAhrin/fpak.git
 [submodule "third_party/fmts"]
 	path = third_party/fmts
-	url = https://github.com/reflet-cpp/fmts.git
+	url = https://github.com/WeekAhrin/fmts.git
 [submodule "third_party/reflet-ota"]
 	path = third_party/reflet-ota
 	url = https://github.com/reflet-cpp/reflet-ota.git

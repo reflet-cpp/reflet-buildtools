@@ -424,7 +424,7 @@ namespace reflet::cli {
         return std::nullopt;
       }
       const fs::path parent = base.parent_path();
-      for (const char* sibling : {"reflet-buildtools", "reflet-cli"}) {
+      for (const char* sibling : {"reflet-buildtools"}) {
         if (auto found = probeToolDir(parent / sibling / "bin" / name_path)) {
           return found;
         }

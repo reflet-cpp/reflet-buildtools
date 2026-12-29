@@ -7,6 +7,8 @@
 #include "cli/github/registry/kit_manifest.h"
 #include "cli/platform/paths.h"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdio>
 #include <initializer_list>
 #include <string_view>
@@ -214,22 +216,48 @@ namespace reflet::cli {
         addBool(bs.cmake_key, findFirst(doc, {bs.k1, bs.k2, bs.k3}));
       }
 
+      auto resolveCmakePath = [](std::string_view raw) -> std::string {
+        std::string p(trimView(raw));
+        std::replace(p.begin(), p.end(), '\\', '/');
+        if (p.empty() || p.front() == '/' || p.starts_with("${") || p.starts_with("$<") ||
+            (p.size() >= 2u && std::isalpha(static_cast<unsigned char>(p[0])) && p[1] == ':')) {
+          return p;
+        }
+        return "${CMAKE_SOURCE_DIR}/" + p;
+      };
+
+      auto addPathList = [&](const char* cmake_key, toml::node_view<const toml::node> nv) {
+        auto items = nodeAsList(nv);
+        if (items.empty()) {
+          return;
+        }
+        for (auto& item : items) {
+          item = resolveCmakePath(item);
+        }
+        entries.emplace_back(cmake_key, joinList(items, true));
+      };
+
       const std::string mode = toLowerAscii(trimView(nodeAsString(findFirst(doc, {"assets.mode", "assets_mode"}))));
       const bool has_fpak_section =
           static_cast<bool>(doc.at_path("assets.fpak")) || static_cast<bool>(doc.at_path("fpak"));
       if (mode == "fpak" || has_fpak_section) {
-        addScalar("FPAK_OUTPUT", findFirst(doc, {"assets.fpak.output", "fpak.output"}));
+        if (auto out_nv = findFirst(doc, {"assets.fpak.output", "fpak.output"})) {
+          const std::string out_s = resolveCmakePath(nodeAsString(out_nv));
+          if (!out_s.empty()) {
+            entries.emplace_back("FPAK_OUTPUT", cmakeQuote(out_s));
+          }
+        }
         addScalar("FPAK_KEY", findFirst(doc, {"assets.fpak.key", "fpak.key"}));
         addBool("FPAK_NO_SIGN", findFirst(doc, {"assets.fpak.no_sign", "fpak.no_sign"}));
         addBool("FPAK_PRESERVE_DIRS", findFirst(doc, {"assets.fpak.preserve_dirs", "fpak.preserve_dirs"}));
-        addList("FPAK_ASSETS", findFirst(doc, {"assets.fpak.assets", "fpak.assets"}), true);
-        addList("FPAK_FILES", findFirst(doc, {"assets.fpak.files", "fpak.files"}), true);
-        addList("FPAK_FONTS", findFirst(doc, {"assets.fpak.fonts", "fpak.fonts"}), true);
-        addList("FPAK_FONT_FILES", findFirst(doc, {"assets.fpak.font_files", "fpak.font_files"}), true);
-        addList("FPAK_SHADERS", findFirst(doc, {"assets.fpak.shaders", "fpak.shaders"}), true);
-        addList("FPAK_SHADER_FILES", findFirst(doc, {"assets.fpak.shader_files", "fpak.shader_files"}), true);
-        addList("FPAK_PIPELINES", findFirst(doc, {"assets.fpak.pipelines", "fpak.pipelines"}), true);
-        addList("FPAK_PIPELINE_FILES", findFirst(doc, {"assets.fpak.pipeline_files", "fpak.pipeline_files"}), true);
+        addPathList("FPAK_ASSETS", findFirst(doc, {"assets.fpak.assets", "fpak.assets"}));
+        addPathList("FPAK_FILES", findFirst(doc, {"assets.fpak.files", "fpak.files"}));
+        addPathList("FPAK_FONTS", findFirst(doc, {"assets.fpak.fonts", "fpak.fonts"}));
+        addPathList("FPAK_FONT_FILES", findFirst(doc, {"assets.fpak.font_files", "fpak.font_files"}));
+        addPathList("FPAK_SHADERS", findFirst(doc, {"assets.fpak.shaders", "fpak.shaders"}));
+        addPathList("FPAK_SHADER_FILES", findFirst(doc, {"assets.fpak.shader_files", "fpak.shader_files"}));
+        addPathList("FPAK_PIPELINES", findFirst(doc, {"assets.fpak.pipelines", "fpak.pipelines"}));
+        addPathList("FPAK_PIPELINE_FILES", findFirst(doc, {"assets.fpak.pipeline_files", "fpak.pipeline_files"}));
         addList("FPAK_EXCLUDE", findFirst(doc, {"assets.fpak.exclude", "fpak.exclude"}), true);
       } else {
         addList("EXTRA_FONTS", doc.at_path("assets.extra_fonts"), true);

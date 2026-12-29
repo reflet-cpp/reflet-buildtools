@@ -21,7 +21,8 @@ namespace reflet::cli {
     bool bundle{false};
   };
 
-  /// @brief Auto-generates app icons if `[assets.icon].source` is set and `.reflet/icon-cache.json` is stale.
+  /// @brief Auto-generates app icons if `[icons]` (or legacy `[assets.icon]`) is set and `.reflet/icon-cache.json` is
+  /// stale.
   [[nodiscard]] bool ensureIconsUpToDate(const CliContext& ctx,
                                          const std::filesystem::path& toml_path,
                                          bool& regenerated_out,

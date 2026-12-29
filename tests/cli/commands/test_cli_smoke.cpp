@@ -38,6 +38,7 @@ namespace {
              {bin, "patch", "rollback", "--help"},
              {bin, "run", "--help"},
              {bin, "kit", "remove", "--help"},
+             {bin, "icons", "generate", "--help"},
          }) {
       const auto h = cli::runProcess(args);
       EXPECT_TRUE(h.launched && h.exit_code == 0 && !h.stdout_text.empty());

@@ -41,7 +41,7 @@ Override the root cache directory with `REFLET_CACHE_DIR`.
 
 ## 2. Create a project
 
-Scaffold a project with `reflet.toml`, flag-free `reflet.config.cmake`, `reflet.kits.cmake`, `CMakeLists.txt`, `CMakePresets.json`, `src/main.cpp`, and only the enabled platform directories:
+Scaffold a project with `reflet.toml`, flag-free `reflet.config.cmake`, `reflet.kits.cmake`, `CMakeLists.txt`, `CMakePresets.json`, `app/main.cpp`, default Mid Gray Duo Reflet app icons, and only the enabled platform directories:
 
 ```bash
 reflet create my_app \

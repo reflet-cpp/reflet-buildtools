@@ -1,6 +1,6 @@
 # EmbedTemplates.cmake — Pure CMake template embedder (zero Python).
 # Usage:
-#   cmake -DTEMPLATES_DIR=<dir> -DOUTPUT_FILE=<header.h> [-DNAMESPACE=<ns>] -P cmake/EmbedTemplates.cmake
+#   cmake -DTEMPLATES_DIR=<dir> -DOUTPUT_FILE=<header.h> [-DNAMESPACE=<ns>] [-DGLOB_PATTERN=<pat>] -P cmake/EmbedTemplates.cmake
 
 if(NOT DEFINED TEMPLATES_DIR OR NOT DEFINED OUTPUT_FILE)
   message(FATAL_ERROR "EmbedTemplates.cmake requires -DTEMPLATES_DIR and -DOUTPUT_FILE")
@@ -10,10 +10,14 @@ if(NOT DEFINED NAMESPACE OR "${NAMESPACE}" STREQUAL "")
   set(NAMESPACE "reflet::cli::embedded_templates")
 endif()
 
+if(NOT DEFINED GLOB_PATTERN OR "${GLOB_PATTERN}" STREQUAL "")
+  set(GLOB_PATTERN "*.inja")
+endif()
+
 get_filename_component(_out_dir "${OUTPUT_FILE}" DIRECTORY)
 file(MAKE_DIRECTORY "${_out_dir}")
 
-file(GLOB_RECURSE _tpl_files RELATIVE "${TEMPLATES_DIR}" "${TEMPLATES_DIR}/*.inja")
+file(GLOB_RECURSE _tpl_files RELATIVE "${TEMPLATES_DIR}" "${TEMPLATES_DIR}/${GLOB_PATTERN}")
 list(SORT _tpl_files)
 
 set(_out "#pragma once\n")

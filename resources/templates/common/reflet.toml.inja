@@ -67,7 +67,7 @@ extra_fonts = ["assets"]
 {% if strip_fonts %}
 
 [assets.strip]
-scan_dirs = ["src"]
+scan_dirs = ["app"]
 unicode_ranges = "U+0020-007E"
 extra_icons = []
 

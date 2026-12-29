@@ -184,12 +184,33 @@ namespace reflet::cli {
 
     IconGenOptions gopts;
     gopts.project_dir = project_dir;
-    gopts.background_hex = opts.background;
+    gopts.background_hex = "#DCE1E9";
+    gopts.theme_color = "#DCE1E9";
+    gopts.adaptive = opts.adaptive;
+
+    auto resolvePathOrKeep = [&](const std::string& raw) -> fs::path {
+      const fs::path p(raw);
+      return p.is_absolute() ? p : (project_dir / p);
+    };
+    auto isHexSpec = [](std::string_view s) { return !s.empty() && s.front() == '#'; };
+
     if (!opts.source.empty()) {
       gopts.source_png = opts.source;
     }
+    if (!opts.foreground.empty()) {
+      gopts.foreground_path = opts.foreground;
+    }
     if (!opts.monochrome.empty()) {
       gopts.monochrome_png = opts.monochrome;
+    }
+    if (!opts.background.empty()) {
+      gopts.background = opts.background;
+      if (isHexSpec(opts.background)) {
+        gopts.background_hex = opts.background;
+      }
+    }
+    if (!opts.theme_color.empty()) {
+      gopts.theme_color = opts.theme_color;
     }
 
     std::error_code ec;
@@ -202,32 +223,60 @@ namespace reflet::cli {
           gopts.app_name = *n;
           gopts.slug = projectSlug(*n);
         }
+        // Prefer canonical [icons] table; fall back to legacy [assets.icon].
         if (gopts.source_png.empty()) {
-          if (auto s = doc.at_path("assets.icon.source").value<std::string>()) {
-            const fs::path sp(*s);
-            gopts.source_png = sp.is_absolute() ? sp : (project_dir / sp);
+          if (auto s = doc.at_path("icons.source").value<std::string>()) {
+            gopts.source_png = resolvePathOrKeep(*s);
+          } else if (auto ls = doc.at_path("assets.icon.source").value<std::string>()) {
+            gopts.source_png = resolvePathOrKeep(*ls);
+          }
+        }
+        if (gopts.foreground_path.empty()) {
+          if (auto fg = doc.at_path("icons.foreground").value<std::string>()) {
+            gopts.foreground_path = resolvePathOrKeep(*fg);
           }
         }
         if (gopts.monochrome_png.empty()) {
-          if (auto m = doc.at_path("assets.icon.monochrome").value<std::string>()) {
-            const fs::path mp(*m);
-            gopts.monochrome_png = mp.is_absolute() ? mp : (project_dir / mp);
+          if (auto m = doc.at_path("icons.monochrome").value<std::string>()) {
+            gopts.monochrome_png = resolvePathOrKeep(*m);
+          } else if (auto lm = doc.at_path("assets.icon.monochrome").value<std::string>()) {
+            gopts.monochrome_png = resolvePathOrKeep(*lm);
           }
         }
-        if (opts.background == "#1E293B") {
-          if (auto bg = doc.at_path("assets.icon.background").value<std::string>()) {
-            gopts.background_hex = *bg;
+        if (gopts.background.empty()) {
+          if (auto bg = doc.at_path("icons.background").value<std::string>()) {
+            if (isHexSpec(*bg)) {
+              gopts.background = *bg;
+              gopts.background_hex = *bg;
+            } else {
+              gopts.background = pathToUtf8(resolvePathOrKeep(*bg));
+            }
+          } else if (auto lbg = doc.at_path("assets.icon.background").value<std::string>()) {
+            if (isHexSpec(*lbg)) {
+              gopts.background = *lbg;
+              gopts.background_hex = *lbg;
+            } else {
+              gopts.background = pathToUtf8(resolvePathOrKeep(*lbg));
+            }
           }
         }
-        if (auto tc = doc.at_path("web.theme_color").value<std::string>()) {
-          gopts.theme_color = *tc;
+        if (!opts.adaptive_explicit) {
+          if (auto ad = doc.at_path("icons.adaptive").value<bool>()) {
+            gopts.adaptive = *ad;
+          }
+        }
+        if (opts.theme_color.empty()) {
+          if (auto tc = doc.at_path("icons.theme_color").value<std::string>()) {
+            gopts.theme_color = *tc;
+          } else if (auto wtc = doc.at_path("web.theme_color").value<std::string>()) {
+            gopts.theme_color = *wtc;
+          }
         }
       }
     }
 
-    if (gopts.source_png.empty()) {
-      std::fprintf(stderr, "ERROR: --source <icon.png> is required (or set [assets.icon].source in reflet.toml).\n");
-      return 1;
+    if (gopts.source_png.empty() && gopts.foreground_path.empty()) {
+      std::printf("No custom icon configured; using built-in default Mid Gray Duo Reflet icon.\n");
     }
     if (!opts.platforms.empty()) {
       std::string perr;
@@ -343,9 +392,15 @@ namespace reflet::cli {
         }
       }
       if (scan_dirs.empty()) {
+        const fs::path app_dir = proj_dir / "app";
         const fs::path src_dir = proj_dir / "src";
-        if (fs::is_directory(src_dir, ec) && !ec) {
-          scan_dirs.push_back(pathToUtf8(src_dir));
+        if (fs::is_directory(app_dir, ec) && !ec) {
+          scan_dirs.push_back(pathToUtf8(app_dir));
+        } else {
+          ec.clear();
+          if (fs::is_directory(src_dir, ec) && !ec) {
+            scan_dirs.push_back(pathToUtf8(src_dir));
+          }
         }
       }
       if (mat && fs::is_directory(mat->kit_dir, ec) && !ec) {
