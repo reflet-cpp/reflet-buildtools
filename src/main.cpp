@@ -1,24 +1,26 @@
 #include "base/cli_context.h"
 #include "base/version.h"
-#include "commands/assets_command.h"
-#include "commands/build_command.h"
-#include "commands/config_command.h"
-#include "commands/create_command.h"
-#include "commands/dev_command.h"
-#include "commands/diff_command.h"
-#include "commands/doctor_command.h"
-#include "commands/font_command.h"
-#include "commands/kit_command.h"
-#include "commands/pack_command.h"
-#include "commands/package_command.h"
-#include "commands/patch_command.h"
-#include "commands/platform_command.h"
-#include "commands/release_command.h"
-#include "commands/setup_command.h"
+#include "commands/assets/assets_command.h"
+#include "commands/assets/font_command.h"
+#include "commands/build/build_command.h"
+#include "commands/build/dev_command.h"
+#include "commands/build/package_command.h"
+#include "commands/build/release_command.h"
+#include "commands/env/doctor_command.h"
+#include "commands/env/setup_command.h"
+#include "commands/ota/diff_command.h"
+#include "commands/ota/pack_command.h"
+#include "commands/ota/patch_command.h"
+#include "commands/project/config_command.h"
+#include "commands/project/create_command.h"
+#include "commands/project/platform_command.h"
+#include "commands/registry/kit_command.h"
 #include "github/publish_client.h"
 #include "platform/paths.h"
+#include "tool/tool_cli.h"
 
 #include <CLI/CLI.hpp>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -48,6 +50,10 @@ namespace {
 }  // namespace
 
 int main(int argc, char** argv) {
+  if (argc >= 2 && std::strcmp(argv[1], "shader") == 0) {
+    return reflet::tool::runToolCommand(argc, argv);
+  }
+
   CLI::App app{"Reflet CLI — standalone toolchain for building, packaging, and patching Reflet apps", "reflet"};
   app.require_subcommand(1);
 

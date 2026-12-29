@@ -36,6 +36,22 @@ ctest --preset release --output-on-failure
 
 Output binary: `build/release/bin/reflet` (`reflet.exe` on Windows).
 
+### Lite build (`reflet-tool`)
+
+For shader lowering, codegen, and cache compilation with zero external dependencies (no submodules, OpenSSL, zstd, or lzma required), build only `reflet-tool` with `-DREFLET_CLI_LITE_ONLY=ON`:
+
+```bash
+git clone https://github.com/reflet-cpp/reflet-cli.git
+cd reflet-cli
+cmake --preset lite-release
+cmake --build --preset lite-release --parallel
+ctest --preset lite-release --output-on-failure
+```
+
+Platform presets: `lite-release` (Linux/POSIX), `lite-windows-msvc` (Windows MSVC), and `lite-macos-arm64` (macOS arm64). Output binary: `build/lite-release/bin/reflet-tool` (`reflet-tool.exe` on Windows).
+
+Prebuilt release archives ship both the full `reflet` CLI and the zero-dependency `reflet-tool` binary for `linux-x64`, `linux-arm64`, `windows-x64`, and `macos-arm64`.
+
 ## Documentation
 
 - [docs/commands.md](docs/commands.md) — command reference and flags

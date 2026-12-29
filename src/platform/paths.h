@@ -48,14 +48,15 @@ namespace reflet::cli {
   [[nodiscard]] std::string getEnvVar(std::string_view name) noexcept;
   [[nodiscard]] std::filesystem::path homeDir() noexcept;
   [[nodiscard]] std::filesystem::path cacheDir() noexcept;
+  [[nodiscard]] std::filesystem::path refletCacheDir() noexcept;
   [[nodiscard]] std::filesystem::path configDir() noexcept;
   [[nodiscard]] std::filesystem::path executablePath() noexcept;
 
   /// @brief Checks whether @p dir looks like a Reflet engine repository root.
   [[nodiscard]] bool looksLikeRefletRoot(const std::filesystem::path& dir) noexcept;
 
-  /// @brief Locates an executable in `<cache>/reflet/bin`, Reflet root `CMake/reflet_tools/<tool>/<os>`,
-  ///        `<root>/CMake/build/*/bin`, then `PATH` (handling `.exe` on Windows).
+  /// @brief Locates an executable in `<reflet_cache>/bin`, `<reflet_cache>/tools/<name>/*/<plat>`,
+  ///        Reflet root `CMake/reflet_tools/<tool>/<os>`, `<root>/CMake/build/*/bin`, then `PATH`.
   [[nodiscard]] std::optional<std::filesystem::path> findExecutable(
       std::string_view name,
       const std::optional<std::filesystem::path>& reflet_root = std::nullopt) noexcept;

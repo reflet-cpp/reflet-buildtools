@@ -213,6 +213,19 @@ namespace reflet::cli {
 #endif
   }
 
+  std::filesystem::path refletCacheDir() noexcept {
+    const std::string env = getEnvVar("REFLET_CACHE_DIR");
+    if (!env.empty()) {
+#if defined(_WIN32)
+      return fs::path(utf8ToWide(env));
+#else
+      return fs::path(env);
+#endif
+    }
+    const fs::path cdir = cacheDir();
+    return cdir.empty() ? fs::path{} : (cdir / "reflet");
+  }
+
   std::filesystem::path configDir() noexcept {
     try {
       const std::string dir = sago::getConfigHome();
@@ -293,14 +306,36 @@ namespace reflet::cli {
       return probeCandidateWithExeSuffixes(name_path);
     }
 
-    // 1. <cache>/reflet/bin/<name> and cached SDK tool installs
-    if (const fs::path cdir = cacheDir(); !cdir.empty()) {
-      if (auto found = probeCandidateWithExeSuffixes(cdir / "reflet" / "bin" / name_path)) {
+    // 1. <reflet_cache>/bin/<name> and cached SDK/versioned tool installs
+    if (const fs::path rcdir = refletCacheDir(); !rcdir.empty()) {
+      if (auto found = probeCandidateWithExeSuffixes(rcdir / "bin" / name_path)) {
         return found;
       }
       std::error_code ec;
-      const fs::path tools_root = cdir / "reflet" / "tools";
+      const fs::path tools_root = rcdir / "tools";
       if (fs::is_directory(tools_root, ec) && !ec) {
+        // Versioned prebuilt layout: <reflet_cache>/tools/<name>/<ver>/<plat>/<name>[.exe]
+        const fs::path tool_ver_root = tools_root / name_path;
+        std::error_code tec;
+        if (fs::is_directory(tool_ver_root, tec) && !tec) {
+          const std::string plat = std::string(hostOsName()) + "-" + std::string(hostArchName());
+          std::vector<fs::path> ver_dirs;
+          for (const auto& entry : fs::directory_iterator(tool_ver_root, tec)) {
+            if (tec) {
+              break;
+            }
+            std::error_code dec;
+            if (entry.is_directory(dec) && !dec) {
+              ver_dirs.push_back(entry.path());
+            }
+          }
+          std::sort(ver_dirs.begin(), ver_dirs.end(), std::greater<>{});
+          for (const auto& vdir : ver_dirs) {
+            if (auto found = probeCandidateWithExeSuffixes(vdir / plat / name_path)) {
+              return found;
+            }
+          }
+        }
         if (name == "gradle") {
           std::vector<fs::path> candidates;
           for (const auto& entry : fs::directory_iterator(tools_root, ec)) {

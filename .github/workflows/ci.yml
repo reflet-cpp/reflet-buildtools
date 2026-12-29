@@ -27,19 +27,27 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
-          token: ${{ secrets.REFLET_REPO_TOKEN || github.token }}
+          token: ${{ secrets.REFLET_GITHUB_TOKEN || secrets.REFLET_REPO_TOKEN || github.token }}
 
       - name: Install system dependencies (Ubuntu)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libssl-dev libzstd-dev liblzma-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libssl-dev libzstd-dev liblzma-dev pkg-config
 
       - name: Install system dependencies (macOS)
         if: runner.os == 'macOS'
-        run: brew install openssl@3 zstd xz pkg-config
+        run: brew install ninja openssl@3 zstd xz pkg-config
 
       - name: Configure MSVC environment
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Ensure Ninja is available (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+            choco install ninja -y --no-progress
+          }
 
       - name: Configure
         run: cmake --preset ${{ matrix.preset }}
@@ -49,3 +57,49 @@ jobs:
 
       - name: Test
         run: ctest --preset ${{ matrix.preset }} --output-on-failure
+
+  tool-lite:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            preset: lite-release
+          - os: windows-latest
+            preset: lite-windows-msvc
+          - os: macos-latest
+            preset: lite-macos-arm64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: false
+
+      - name: Install Ninja (Ubuntu)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+
+      - name: Install Ninja (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Configure MSVC environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Ensure Ninja is available (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ninja -ErrorAction SilentlyContinue)) {
+            choco install ninja -y --no-progress
+          }
+
+      - name: Configure
+        run: cmake --preset ${{ matrix.preset }} -DREFLET_CLI_LITE_ONLY=ON
+
+      - name: Build
+        run: cmake --build --preset ${{ matrix.preset }} --parallel
+
+      - name: Test
+        run: ctest --preset ${{ matrix.preset }} --output-on-failure -R reflet_tool_tests
