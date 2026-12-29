@@ -11,6 +11,7 @@ permissions:
 
 jobs:
   build-release:
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -91,7 +92,7 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }} --parallel
 
       - name: Test
-        run: ctest --preset ${{ matrix.preset }} --output-on-failure
+        run: ctest --preset ${{ matrix.preset }} --output-on-failure --timeout 60
 
       - name: Package (POSIX)
         if: matrix.archive == 'tar.gz'
@@ -127,6 +128,7 @@ jobs:
             *.zip.sha256
 
   build-tool-lite:
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -195,7 +197,7 @@ jobs:
         run: cmake --build --preset ${{ matrix.preset }} --parallel
 
       - name: Test
-        run: ctest --preset ${{ matrix.preset }} --output-on-failure
+        run: ctest --preset ${{ matrix.preset }} --output-on-failure --timeout 60
 
       - name: Strip binary (Linux)
         if: runner.os == 'Linux'

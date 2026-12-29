@@ -226,19 +226,14 @@ namespace reflet::cli {
           drainHandle(err_r, result.stderr_text);
         }
       }
-      auto readRemaining = [](HANDLE h, std::string& dst) {
-        char buf[4096];
-        DWORD got = 0;
-        while (ReadFile(h, buf, sizeof(buf), &got, nullptr) && got > 0) {
-          dst.append(buf, got);
-        }
-      };
+      // Use non-blocking PeekNamedPipe draining after exit so detached grandchild
+      // daemons (e.g. adb server) that inherited stdout/stderr cannot hang us.
       if (out_r) {
-        readRemaining(out_r, result.stdout_text);
+        drainHandle(out_r, result.stdout_text);
         CloseHandle(out_r);
       }
       if (err_r) {
-        readRemaining(err_r, result.stderr_text);
+        drainHandle(err_r, result.stderr_text);
         CloseHandle(err_r);
       }
     } else {
