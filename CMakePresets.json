@@ -28,6 +28,7 @@
       "binaryDir": "${sourceDir}/build/windows-msvc",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "cl",
         "CMAKE_CXX_COMPILER": "cl",
         "REFLET_CLI_BUILD_TESTS": "ON"
       },
@@ -87,6 +88,7 @@
       "binaryDir": "${sourceDir}/build/compiler-windows-msvc",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
+        "CMAKE_C_COMPILER": "cl",
         "CMAKE_CXX_COMPILER": "cl",
         "REFLET_BUILD_COMPILER_ONLY": "ON",
         "REFLET_CLI_BUILD_TESTS": "ON"

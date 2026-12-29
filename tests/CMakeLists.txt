@@ -62,6 +62,7 @@ add_executable(refletc_tests
   compiler/shader/test_shader_parser.cpp
   compiler/shader/test_shader_lower_and_codegen.cpp
   compiler/shader/test_shader_cache_compiler.cpp
+  compiler/shader/test_shader_batch_builder.cpp
   compiler/embed/test_embed_resources_fonts_images.cpp
   compiler/font/test_fmts_baker.cpp
   compiler/pack/test_fpak_packer.cpp

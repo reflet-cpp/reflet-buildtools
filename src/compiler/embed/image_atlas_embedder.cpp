@@ -8,6 +8,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdio>
+#include <fpak/hash.hpp>
+#include <fpak/lz4_block.hpp>
 #include <nlohmann/json.hpp>
 #include <vector>
 
@@ -211,27 +214,102 @@ namespace reflet::compiler {
     }
 
     nlohmann::json json_items = nlohmann::json::array();
+    nlohmann::json manifest_entries = nlohmann::json::array();
+    const bool use_lz4 = (toLowerAscii(opts.compression) == "lz4");
+    const fs::path sidecar_dir = opts.source_path.parent_path() / "_lz4";
+    std::size_t total_raw = 0u;
+    std::size_t total_stored = 0u;
+
     for (const auto& item : items) {
+      const uint64_t id = fpak::fnv1a64(item.lookup_path);
+      char id_buf[24];
+      std::snprintf(id_buf, sizeof(id_buf), "0x%016llxULL", static_cast<unsigned long long>(id));
+
+      fs::path embed_path = item.abs_path;
+      uint32_t uncompressed_size = 0u;
+      std::string codec = "none";
+      std::size_t raw_bytes = 0u;
+      std::size_t stored_bytes = 0u;
+      if (use_lz4 && opts.use_cpp_embed) {
+        std::vector<uint8_t> raw;
+        if (!readFileBytes(item.abs_path, raw, err)) {
+          return false;
+        }
+        raw_bytes = raw.size();
+        stored_bytes = raw.size();
+        if (raw.size() >= 32u && raw.size() <= 0xFFFFFFFFu) {
+          std::vector<uint8_t> compressed;
+          if (fpak::lz4::compressBlockHC(raw, compressed) && compressed.size() < (raw.size() * 95u) / 100u) {
+            std::error_code ec;
+            fs::create_directories(sidecar_dir, ec);
+            const fs::path sidecar = sidecar_dir / (item.var_name + ".lz4");
+            if (!writeFileIfChangedBytes(sidecar, compressed, err)) {
+              return false;
+            }
+            embed_path = sidecar;
+            uncompressed_size = static_cast<uint32_t>(raw.size());
+            stored_bytes = compressed.size();
+            codec = "lz4";
+          }
+        }
+      } else {
+        std::error_code ec;
+        const auto sz = fs::file_size(item.abs_path, ec);
+        if (!ec) {
+          raw_bytes = static_cast<std::size_t>(sz);
+          stored_bytes = raw_bytes;
+        }
+      }
+      total_raw += raw_bytes;
+      total_stored += stored_bytes;
+
       json_items.push_back({
           {"lookup_path", item.lookup_path},
           {"folder", item.folder},
           {"name", item.fname_we},
           {"filename", item.fname},
           {"var_name", item.var_name},
-          {"embed_path", pathToGenericUtf8(item.abs_path)},
+          {"id_hex", std::string(id_buf)},
+          {"embed_path", pathToGenericUtf8(embed_path)},
           {"is_empty", item.is_empty},
+          {"uncompressed_size", uncompressed_size},
           {"width", item.width},
           {"height", item.height},
           {"atlas_x", item.atlas_x},
           {"atlas_y", item.atlas_y},
           {"atlas_id", item.atlas_id},
       });
+      manifest_entries.push_back({
+          {"id", std::string(id_buf)},
+          {"kind", "image"},
+          {"name", item.lookup_path},
+          {"filename", item.fname},
+          {"width", item.width},
+          {"height", item.height},
+          {"raw_bytes", raw_bytes},
+          {"stored_bytes", stored_bytes},
+          {"codec", codec},
+          {"storage", "embedded"},
+      });
+    }
+
+    if (!opts.manifest_out.empty()) {
+      nlohmann::json manifest = {
+          {"schema", "reflet-assets-v1"},       {"kind", "images"},
+          {"namespace", opts.var_namespace},    {"compression", use_lz4 ? "lz4" : "none"},
+          {"strip_names", opts.strip_names},    {"total_raw_bytes", total_raw},
+          {"total_stored_bytes", total_stored}, {"entries", std::move(manifest_entries)},
+      };
+      if (!writeFileIfChanged(opts.manifest_out, manifest.dump(2) + "\n", err)) {
+        return false;
+      }
     }
 
     nlohmann::json ctx = {
         {"namespace", opts.var_namespace},
         {"include_name", opts.include_name},
         {"use_cpp_embed", opts.use_cpp_embed},
+        {"strip_names", opts.strip_names},
         {"emit_reflet_aliases", opts.var_namespace == "reflet::images"},
         {"atlas_width", atlas_size},
         {"atlas_height", atlas_size},

@@ -58,7 +58,7 @@ jobs:
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF_NAME#v}"
           else
-            VERSION="$(awk '/project\(reflet-cli/{f=1} f && /VERSION[[:space:]]+[0-9]/{print $3; exit}' CMakeLists.txt)"
+            VERSION="$(awk '/project\(reflet-buildtools/{f=1} f && /VERSION[[:space:]]+[0-9]/{print $3; exit}' CMakeLists.txt)"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -129,7 +129,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: refletc-${{ matrix.plat }}
+          name: reflet-buildtools-refletc-${{ matrix.plat }}
           path: |
             *.tar.gz
             *.tar.gz.sha256
@@ -196,7 +196,7 @@ jobs:
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF_NAME#v}"
           else
-            VERSION="$(awk '/project\(reflet-cli/{f=1} f && /VERSION[[:space:]]+[0-9]/{print $3; exit}' CMakeLists.txt)"
+            VERSION="$(awk '/project\(reflet-buildtools/{f=1} f && /VERSION[[:space:]]+[0-9]/{print $3; exit}' CMakeLists.txt)"
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
 
@@ -259,7 +259,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: reflet-${{ matrix.plat }}
+          name: reflet-buildtools-reflet-${{ matrix.plat }}
           path: |
             *.tar.gz
             *.tar.gz.sha256
@@ -291,6 +291,6 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3.1.1
         with:
-          name: Reflet CLI ${{ github.ref_name }}
+          name: Reflet Buildtools ${{ github.ref_name }} (reflet & refletc)
           generate_release_notes: true
           files: release-assets/*

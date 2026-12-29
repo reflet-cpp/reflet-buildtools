@@ -17,6 +17,9 @@ namespace reflet::compiler {
     std::string var_namespace;
     uint32_t max_atlas_size{2048};
     bool use_cpp_embed{false};
+    bool strip_names{false};
+    std::string compression{"none"};  ///< "none" or "lz4"
+    std::filesystem::path manifest_out;
   };
 
   /// @brief Generates the constexpr image atlas registry header and lookup translation unit.

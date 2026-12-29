@@ -68,5 +68,37 @@ namespace reflet::compiler {
       EXPECT_EQ(sview->entryCount(), 3u);
     }
 
+    TEST(FpakPackerTest, PacksLz4CompressedBundle) {
+      cli::test::TempDir tmp("fpak_lz4_pack");
+      const fs::path asset = tmp.path / "repetitive.txt";
+      std::string data;
+      for (int i = 0; i < 200; ++i) {
+        data += "reflet-lz4-payload-line-0123456789\n";
+      }
+      ASSERT_TRUE(writeFileIfChanged(asset, data));
+
+      const fs::path out_fpak = tmp.path / "lz4.fpak";
+      PackOptions opts;
+      opts.out_path = pathToUtf8(out_fpak);
+      opts.compression = "lz4";
+      opts.asset_files = {pathToUtf8(asset)};
+      ASSERT_EQ(runPackCommand(opts), 0);
+
+      std::vector<uint8_t> bundle;
+      ASSERT_TRUE(readFileBytes(out_fpak, bundle));
+      EXPECT_LT(bundle.size(), data.size());
+
+      const auto view = fpak::View::mount(bundle);
+      ASSERT_TRUE(view.has_value());
+      const auto entry = view->findEntry(fpak::fnv1a64("repetitive.txt"));
+      ASSERT_TRUE(entry.has_value());
+      EXPECT_NE(entry->flags & fpak::entry_flags::kCompressedLz4, 0u);
+      const auto payload = view->payloadFor(*entry);
+      ASSERT_TRUE(payload.has_value());
+      std::vector<uint8_t> decoded;
+      ASSERT_TRUE(fpak::codec::decode(entry->flags, *payload, {}, false, decoded));
+      EXPECT_EQ(std::string(decoded.begin(), decoded.end()), data);
+    }
+
   }  // namespace
 }  // namespace reflet::compiler

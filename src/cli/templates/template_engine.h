@@ -11,7 +11,8 @@
 namespace reflet::cli {
 
   /// @brief Loads a template source file from override dir, user config dir, repo dir, or compiled-in bundle.
-  /// @param rel_path Template path relative to `templates/`, e.g. `"platforms/android/build.gradle.kts.inja"`.
+  /// @param rel_path Template path relative to `resources/templates/`, e.g.
+  /// `"platforms/android/build.gradle.kts.inja"`.
   /// @param out_src Loaded template content.
   /// @param source_kind_out Optional source label: `"env"`, `"config"`, `"local"`, or `"embedded"`.
   [[nodiscard]] bool loadTemplateSource(std::string_view rel_path,

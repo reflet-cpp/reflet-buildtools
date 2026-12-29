@@ -56,7 +56,7 @@ namespace reflet::compiler {
       ASSERT_TRUE(readTextFile(empty_cpp, empty_text));
       ASSERT_TRUE(readTextFile(data_cpp, data_text));
       EXPECT_NE(empty_text.find("empty_bin_tmp[1] = { 0 };"), std::string::npos);
-      EXPECT_NE(empty_text.find("empty_bin_tmp, 0 };"), std::string::npos);
+      EXPECT_NE(empty_text.find("empty_bin_tmp, 0"), std::string::npos);
       EXPECT_NE(data_text.find("custom_var_tmp[] = { 0xde,0xad,0xbe,0xef, };"), std::string::npos);
       EXPECT_NE(data_text.find("sizeof(custom_var_tmp)"), std::string::npos);
     }
@@ -134,6 +134,52 @@ namespace reflet::compiler {
       std::string empty_hdr;
       ASSERT_TRUE(readTextFile(opts.header_path, empty_hdr));
       EXPECT_NE(empty_hdr.find("std::array<FontEntry, 0> kAll{ {"), std::string::npos);
+    }
+
+    TEST(EmbedTest, Lz4CompressionStripNamesAndManifestOut) {
+      cli::test::TempDir tmp("embed_lz4_strip");
+      const fs::path compressible = tmp.path / "shader_like.bin";
+      std::string rep;
+      rep.reserve(4096u);
+      for (int i = 0; i < 64; ++i) {
+        rep += "uniform vec4 u_p[16]; void main() { gl_FragColor = u_p[0]; }\n";
+      }
+      writeText(compressible, rep);
+
+      const fs::path list = tmp.path / "files.txt";
+      writeText(list, pathToGenericUtf8(compressible) + "\n");
+
+      const fs::path manifest_out = tmp.path / "manifest.json";
+      EmbedRegistryOptions opts;
+      opts.header_path = tmp.path / "lz4_files.h";
+      opts.source_path = tmp.path / "lz4_files.cpp";
+      opts.include_name = "lz4_files.h";
+      opts.file_list_path = list;
+      opts.var_namespace = "reflet::assets";
+      opts.use_cpp_embed = true;
+      opts.strip_names = true;
+      opts.compression = "lz4";
+      opts.manifest_out = manifest_out;
+      std::string err;
+      ASSERT_TRUE(embedFileRegistry(opts, &err)) << err;
+
+      std::string hdr;
+      std::string src;
+      std::string manifest_text;
+      ASSERT_TRUE(readTextFile(opts.header_path, hdr));
+      ASSERT_TRUE(readTextFile(opts.source_path, src));
+      ASSERT_TRUE(readTextFile(manifest_out, manifest_text));
+
+      EXPECT_NE(hdr.find("namespace ids {"), std::string::npos);
+      EXPECT_NE(hdr.find("REFLET_HAS_ASSET_NAMES"), std::string::npos);
+      EXPECT_NE(src.find("nullptr"), std::string::npos);
+      EXPECT_EQ(src.find("static const char shader_like_bin_name[]"), std::string::npos);
+      EXPECT_NE(manifest_text.find("\"codec\": \"lz4\""), std::string::npos);
+      EXPECT_NE(src.find(std::to_string(rep.size()) + "u"), std::string::npos);
+
+      const fs::path sidecar = tmp.path / "_lz4" / "shader_like_bin.lz4";
+      ASSERT_TRUE(fs::is_regular_file(sidecar));
+      EXPECT_LT(fs::file_size(sidecar), rep.size());
     }
 
     TEST(EmbedTest, ImageDimensionsAllFormats) {

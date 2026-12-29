@@ -48,8 +48,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          submodules: false
+          submodules: recursive
           persist-credentials: false
+          token: ${{ secrets.REFLET_GITHUB_TOKEN || secrets.REFLET_REPO_TOKEN || github.token }}
 
       - name: Install system dependencies (Ubuntu)
         if: runner.os == 'Linux'

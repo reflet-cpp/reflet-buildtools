@@ -6,6 +6,7 @@
 #include "compiler/embed/image_atlas_embedder.h"
 #include "compiler/font/fmts_baker.h"
 #include "compiler/pack/fpak_packer.h"
+#include "compiler/shader/shader_batch_builder.h"
 #include "compiler/shader/shader_cache_compiler.h"
 #include "compiler/shader/shader_codegen.h"
 #include "compiler/shader/shader_lowerer.h"
@@ -57,16 +58,21 @@ namespace reflet::compiler {
           "  refletc shader compile --shaderc <exe> --input <sc> --output <bin> [--cache-dir <dir>]\n"
           "                         [--varying-def <file>] [--shaderc-hash <hex>] [--preprocess]\n"
           "                         [--auto-lower --stage <vs|fs|cs>] [-I <dir>...] -- <shaderc args...>\n"
+          "  refletc shader build   --manifest <json> [--depfile <out.d>] [--jobs <N>] [--compact] [--verbose]\n"
           "  refletc embed file     --input <file> --output <cpp> --namespace <ns> [--var-name <name>]\n"
+          "                         [--strip-names] [--compress <none|lz4>]\n"
           "  refletc embed files    --header <h> --source <cpp> --include-name <inc>\n"
-          "                         --file-list <txt> --namespace <ns> [--cpp-embed]\n"
+          "                         --file-list <txt> --namespace <ns> [--cpp-embed] [--strip-names]\n"
+          "                         [--compress <none|lz4>] [--manifest-out <json>]\n"
           "  refletc embed fonts    --header <h> --source <cpp> --include-name <inc>\n"
-          "                         --file-list <txt> --namespace <ns> [--cpp-embed]\n"
+          "                         --file-list <txt> --namespace <ns> [--cpp-embed] [--strip-names]\n"
+          "                         [--compress <none|lz4>] [--manifest-out <json>]\n"
           "  refletc embed images   --header <h> --source <cpp> --include-name <inc>\n"
           "                         --manifest <txt> --namespace <ns> [--max-atlas-size <N>] [--cpp-embed]\n"
+          "                         [--strip-names] [--compress <none|lz4>] [--manifest-out <json>]\n"
           "  refletc font bake-fmts <atlas.bin> <atlas.json> <out.fmts> [--generate <cmd...>]\n"
           "  refletc pack           --out <bundle.fpak> [--key <hmac>] [--ed25519-key <key>]\n"
-          "                         [--compression <none|zstd|lzma|auto>] [--no-sign] [--preserve-dirs]\n"
+          "                         [--compression <none|lz4|zstd|lzma|auto>] [--no-sign] [--preserve-dirs]\n"
           "                         [--verbose] [--exclude <glob>...] [--shaders <dir>...]\n"
           "                         [--shader-file <f>...] [--fonts <dir>...] [--font-file <f>...]\n"
           "                         [--assets <dir>...] [--file <f>...] [--pipelines <dir>...]\n"
@@ -206,6 +212,8 @@ namespace reflet::compiler {
           }
         } else if (arg == "--cpp-embed") {
           opts.use_cpp_embed = true;
+        } else if (arg == "--strip-names") {
+          opts.strip_names = true;
         } else if (arg == "-h" || arg == "--help") {
           printUsage();
           return 0;
@@ -355,11 +363,62 @@ namespace reflet::compiler {
       return 0;
     }
 
+    int runShaderBuild(int argc, const char* const* argv) {
+      ShaderBatchBuildOptions opts;
+      for (int i = 0; i < argc; ++i) {
+        const std::string_view arg(argv[i]);
+        std::string val;
+        if (arg == "--manifest") {
+          if (!consumeValue(argc, argv, i, val, "--manifest")) {
+            return 1;
+          }
+          opts.manifest_json = std::move(val);
+        } else if (arg == "--depfile") {
+          if (!consumeValue(argc, argv, i, val, "--depfile")) {
+            return 1;
+          }
+          opts.depfile_out = std::move(val);
+        } else if (arg == "--jobs" || arg == "-j") {
+          if (!consumeValue(argc, argv, i, val, argv[i])) {
+            return 1;
+          }
+          const int parsed = std::atoi(val.c_str());
+          if (parsed < 0) {
+            std::fputs("--jobs must be non-negative\n", stderr);
+            return 1;
+          }
+          opts.jobs = static_cast<unsigned int>(parsed);
+        } else if (arg == "--compact") {
+          opts.compact = true;
+        } else if (arg == "--verbose" || arg == "-v") {
+          opts.verbose = true;
+        } else if (arg == "-h" || arg == "--help") {
+          printUsage();
+          return 0;
+        } else {
+          std::fprintf(stderr, "Unknown option for 'shader build': %s\n", argv[i]);
+          return 1;
+        }
+      }
+      if (opts.manifest_json.empty()) {
+        std::fputs("shader build requires --manifest <json>\n", stderr);
+        return 1;
+      }
+      std::string err;
+      if (!buildShaderBatch(opts, &err)) {
+        printError(err);
+        return 1;
+      }
+      return 0;
+    }
+
     int runEmbedFile(int argc, const char* const* argv) {
       fs::path input;
       fs::path output;
       std::string var_namespace;
       std::string var_name;
+      bool strip_names = false;
+      std::string compression = "none";
 
       for (int i = 0; i < argc; ++i) {
         const std::string_view arg(argv[i]);
@@ -382,6 +441,12 @@ namespace reflet::compiler {
           if (!consumeValue(argc, argv, i, var_name, "--var-name")) {
             return 1;
           }
+        } else if (arg == "--strip-names") {
+          strip_names = true;
+        } else if (arg == "--compress") {
+          if (!consumeValue(argc, argv, i, compression, "--compress")) {
+            return 1;
+          }
         } else if (arg == "-h" || arg == "--help") {
           printUsage();
           return 0;
@@ -397,7 +462,7 @@ namespace reflet::compiler {
       }
 
       std::string err;
-      if (!embedSingleFile(input, output, var_namespace, var_name, &err)) {
+      if (!embedSingleFile(input, output, var_namespace, var_name, &err, strip_names, compression)) {
         printError(err);
         return 1;
       }
@@ -434,6 +499,17 @@ namespace reflet::compiler {
           }
         } else if (arg == "--cpp-embed") {
           opts.use_cpp_embed = true;
+        } else if (arg == "--strip-names") {
+          opts.strip_names = true;
+        } else if (arg == "--compress") {
+          if (!consumeValue(argc, argv, i, opts.compression, "--compress")) {
+            return 1;
+          }
+        } else if (arg == "--manifest-out") {
+          if (!consumeValue(argc, argv, i, val, "--manifest-out")) {
+            return 1;
+          }
+          opts.manifest_out = std::move(val);
         } else if (arg == "-h" || arg == "--help") {
           printUsage();
           return 0;
@@ -499,6 +575,17 @@ namespace reflet::compiler {
           opts.max_atlas_size = static_cast<uint32_t>(parsed);
         } else if (arg == "--cpp-embed") {
           opts.use_cpp_embed = true;
+        } else if (arg == "--strip-names") {
+          opts.strip_names = true;
+        } else if (arg == "--compress") {
+          if (!consumeValue(argc, argv, i, opts.compression, "--compress")) {
+            return 1;
+          }
+        } else if (arg == "--manifest-out") {
+          if (!consumeValue(argc, argv, i, val, "--manifest-out")) {
+            return 1;
+          }
+          opts.manifest_out = std::move(val);
         } else if (arg == "-h" || arg == "--help") {
           printUsage();
           return 0;
@@ -663,7 +750,7 @@ namespace reflet::compiler {
 
     if (cmd == "shader") {
       if (argc < 3) {
-        std::fputs("Missing subcommand for 'shader' (expected: lower, gen, embed, compile)\n", stderr);
+        std::fputs("Missing subcommand for 'shader' (expected: lower, gen, embed, compile, build)\n", stderr);
         printUsage();
         return 1;
       }
@@ -679,6 +766,9 @@ namespace reflet::compiler {
       }
       if (sub == "compile") {
         return runShaderCompile(argc - 3, argv + 3);
+      }
+      if (sub == "build") {
+        return runShaderBuild(argc - 3, argv + 3);
       }
       std::fprintf(stderr, "Unknown 'shader' subcommand: %s\n", argv[2]);
       printUsage();

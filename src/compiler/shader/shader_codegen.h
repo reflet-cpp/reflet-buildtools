@@ -18,6 +18,7 @@ namespace reflet::compiler {
     std::string strip_prefix;
     std::string legacy_namespace;
     bool use_cpp_embed{false};
+    bool strip_names{false};
     std::vector<std::filesystem::path> include_dirs;
   };
 

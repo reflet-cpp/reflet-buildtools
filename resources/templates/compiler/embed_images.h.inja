@@ -40,6 +40,36 @@ namespace {{ namespace }} {
   extern ::reflet::EmbeddedFile {{ item.var_name }};
 {% endfor %}
 
+  inline constexpr float kAtlasWidth = {{ atlas_width }}.0f;
+  inline constexpr float kAtlasHeight = {{ atlas_height }}.0f;
+  inline constexpr uint32_t kAtlasCount = {{ atlas_count }}u;
+  inline constexpr uint32_t kMaxAtlasSize = {{ max_atlas_size }}u;
+
+  namespace ids {
+{% for item in items %}
+    inline constexpr uint64_t {{ item.var_name }} = {{ item.id_hex }};
+{% endfor %}
+  } // namespace ids
+
+  namespace regions {
+{% for item in items %}
+    [[nodiscard]] inline ::reflet::ImageRegion {{ item.var_name }}() noexcept {
+      return ::reflet::ImageRegion {
+        .width = {{ item.width }}.0f,
+        .height = {{ item.height }}.0f,
+        .atlas_x = {{ item.atlas_x }}.0f,
+        .atlas_y = {{ item.atlas_y }}.0f,
+        .atlas_id = {{ item.atlas_id }}u,
+        .u0 = {{ item.atlas_x }}.0f / kAtlasWidth,
+        .v0 = {{ item.atlas_y }}.0f / kAtlasHeight,
+        .u1 = ({{ item.atlas_x }}.0f + {{ item.width }}.0f) / kAtlasWidth,
+        .v1 = ({{ item.atlas_y }}.0f + {{ item.height }}.0f) / kAtlasHeight,
+        .file = &::{{ namespace }}::{{ item.var_name }}
+      };
+    }
+{% endfor %}
+  } // namespace regions
+
   struct ImageEntry {
     std::string_view path {};
     std::string_view folder {};
@@ -130,11 +160,7 @@ namespace {{ namespace }} {
     constexpr bool operator!=(const ImageLookupResult& o) const noexcept { return entry != o.entry; }
   };
 
-  inline constexpr float kAtlasWidth = {{ atlas_width }}.0f;
-  inline constexpr float kAtlasHeight = {{ atlas_height }}.0f;
-  inline constexpr uint32_t kAtlasCount = {{ atlas_count }}u;
-  inline constexpr uint32_t kMaxAtlasSize = {{ max_atlas_size }}u;
-
+#if !defined(REFLET_HAS_ASSET_NAMES) || REFLET_HAS_ASSET_NAMES
   inline constexpr std::array<ImageEntry, {{ count }}> kAllImages{ {
 {% for item in items %}
     { "{{ item.lookup_path }}", "{{ item.folder }}", "{{ item.name }}", "{{ item.filename }}",
@@ -201,16 +227,19 @@ namespace {{ namespace }} {
       return nullptr;
     }
   } // namespace detail
+#endif
 
   class ImageRegistry {
   public:
     [[nodiscard]] static constexpr std::size_t count() noexcept {
-      return kAllImages.size();
+      return {{ count }}u;
     }
 
+#if !defined(REFLET_HAS_ASSET_NAMES) || REFLET_HAS_ASSET_NAMES
     [[nodiscard]] static constexpr std::span<const ImageEntry> all() noexcept {
       return kAllImages;
     }
+#endif
 
     [[nodiscard]] static constexpr uint32_t atlasCount() noexcept {
       return kAtlasCount;
@@ -229,6 +258,7 @@ namespace {{ namespace }} {
     }
 
     [[nodiscard]] static constexpr ImageLookupResult find(std::string_view query) noexcept {
+#if !defined(REFLET_HAS_ASSET_NAMES) || REFLET_HAS_ASSET_NAMES
       if (query.empty()) [[unlikely]] return nullptr;
 
       if (const auto* exact = detail::findImageByKey(query, true)) [[likely]] {
@@ -241,7 +271,9 @@ namespace {{ namespace }} {
           return ImageLookupResult(stripped);
         }
       }
-
+#else
+      (void)query;
+#endif
       return nullptr;
     }
 

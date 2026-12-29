@@ -9,15 +9,17 @@ namespace {{ namespace }} {
 #pragma clang diagnostic ignored "-Wc23-extensions"
 #endif
 {% for item in items %}
+{% if not strip_names %}
   static const char {{ item.var_name }}_name[] = "{{ item.var_name }}";
+{% endif %}
 {% if item.is_empty %}
   static const unsigned char {{ item.var_name }}_tmp[1] = { 0 };
-  ::reflet::EmbeddedFile {{ item.var_name }} = { {{ item.var_name }}_name, {{ item.var_name }}_tmp, 0 };
+  ::reflet::EmbeddedFile {{ item.var_name }} = { {% if strip_names %}nullptr{% else %}{{ item.var_name }}_name{% endif %}, {{ item.var_name }}_tmp, 0{% if item.uncompressed_size > 0 %}, {{ item.uncompressed_size }}u{% endif %} };
 {% else %}
   static const unsigned char {{ item.var_name }}_tmp[] = {
 #embed "{{ item.embed_path }}"
   };
-  ::reflet::EmbeddedFile {{ item.var_name }} = { {{ item.var_name }}_name, {{ item.var_name }}_tmp, sizeof({{ item.var_name }}_tmp) };
+  ::reflet::EmbeddedFile {{ item.var_name }} = { {% if strip_names %}nullptr{% else %}{{ item.var_name }}_name{% endif %}, {{ item.var_name }}_tmp, sizeof({{ item.var_name }}_tmp){% if item.uncompressed_size > 0 %}, {{ item.uncompressed_size }}u{% endif %} };
 {% endif %}
 {% endfor %}
 #if defined(__clang__)
@@ -25,11 +27,13 @@ namespace {{ namespace }} {
 #endif
 
 {% endif %}
+#if !defined(REFLET_HAS_ASSET_NAMES) || REFLET_HAS_ASSET_NAMES
   ::reflet::EmbeddedFile getFileByName(std::string_view filename) noexcept {
     if (const auto* f = fonts::get(filename)) {
       return *f;
     }
     return { nullptr, nullptr, 0 };
   }
+#endif
 
 } // namespace {{ namespace }}

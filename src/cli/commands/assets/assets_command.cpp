@@ -428,4 +428,72 @@ namespace reflet::cli {
     return true;
   }
 
+  int runAssetsSyncCommand(const CliContext&, const AssetsSyncOptions& opts) {
+    namespace fs = std::filesystem;
+    const fs::path proj_dir(opts.project_dir);
+    const fs::path assets_dir = proj_dir / "assets";
+    std::error_code ec;
+
+    nlohmann::json entries = nlohmann::json::array();
+    std::size_t total_bytes = 0u;
+    if (fs::is_directory(assets_dir, ec) && !ec) {
+      std::vector<fs::path> files;
+      for (const auto& entry : fs::recursive_directory_iterator(assets_dir, ec)) {
+        if (ec) {
+          break;
+        }
+        std::error_code fec;
+        if (entry.is_regular_file(fec) && !fec) {
+          files.push_back(entry.path());
+        }
+      }
+      std::sort(files.begin(), files.end());
+      for (const auto& p : files) {
+        const fs::path rel = fs::relative(p, proj_dir, ec);
+        const std::string rel_str = pathToGenericUtf8(ec ? p : rel);
+        ec.clear();
+        const std::string ext = toLowerAscii(pathToUtf8(p.extension()));
+        std::string kind = "asset";
+        if (ext == ".ttf" || ext == ".otf" || ext == ".ttc" || ext == ".woff2" || ext == ".fmts") {
+          kind = "font";
+        } else if (ext == ".svg" || ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".webp" ||
+                   ext == ".gif" || ext == ".bmp") {
+          kind = "image";
+        } else if (ext == ".sc") {
+          kind = "shader";
+        }
+        const auto sz = fs::file_size(p, ec);
+        if (ec) {
+          ec.clear();
+          continue;
+        }
+        const uint64_t id = fpak::fnv1a64(rel_str);
+        char id_buf[24];
+        std::snprintf(id_buf, sizeof(id_buf), "0x%016llxULL", static_cast<unsigned long long>(id));
+        total_bytes += static_cast<std::size_t>(sz);
+        entries.push_back({
+            {"id", std::string(id_buf)},
+            {"kind", kind},
+            {"path", rel_str},
+            {"bytes", static_cast<uint64_t>(sz)},
+        });
+      }
+    }
+
+    const fs::path out_path = fs::path(opts.output).is_absolute() ? fs::path(opts.output) : (proj_dir / opts.output);
+    const nlohmann::json manifest = {
+        {"schema", "reflet-assets-lock-v1"},
+        {"total_entries", entries.size()},
+        {"total_bytes", total_bytes},
+        {"entries", std::move(entries)},
+    };
+    if (!writeAllText(out_path, manifest.dump(2) + "\n")) {
+      std::fprintf(stderr, "ERROR: Failed to write asset manifest lockfile: %s\n", pathToUtf8(out_path).c_str());
+      return 1;
+    }
+    std::printf("[reflet assets sync] wrote %zu asset(s) (%zu B) -> %s\n", manifest["total_entries"].get<std::size_t>(),
+                total_bytes, pathToUtf8(out_path).c_str());
+    return 0;
+  }
+
 }  // namespace reflet::cli

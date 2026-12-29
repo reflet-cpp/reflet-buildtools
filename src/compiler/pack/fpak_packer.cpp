@@ -76,7 +76,13 @@ namespace reflet::compiler {
       }
       const RefletEntryKind effective_kind = resolveKind(kind, fname);
       const std::string comp = toLowerAscii(opts.compression);
-      if (comp == "zstd") {
+      if (comp == "lz4") {
+        if (!builder.addCompressed(entry_name, bytes, fpak::CompressionCodec::Lz4,
+                                   static_cast<uint8_t>(effective_kind))) {
+          std::fprintf(stderr, "[refletc pack] warning: lz4 failed for %s; storing raw\n", pathToUtf8(p).c_str());
+          builder.add(entry_name, bytes, static_cast<uint8_t>(effective_kind), fpak::entry_flags::kNone);
+        }
+      } else if (comp == "zstd") {
         if (!builder.addCompressed(entry_name, bytes, fpak::CompressionCodec::Zstd,
                                    static_cast<uint8_t>(effective_kind))) {
           std::fprintf(stderr, "[refletc pack] warning: zstd failed for %s; storing raw\n", pathToUtf8(p).c_str());

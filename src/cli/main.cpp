@@ -32,8 +32,8 @@ namespace {
     cmd->add_option("--out", opts.out_path, "Output .fpak bundle path")->required();
     cmd->add_option("--key", opts.hmac_key, "Sign bundle with HMAC-SHA256");
     cmd->add_option("--ed25519-key", opts.ed25519_key, "Sign bundle with Ed25519 seed (file or 64-char hex)");
-    cmd->add_option("--compression", opts.compression, "Entry compression: none | zstd | lzma | auto")
-        ->check(CLI::IsMember({"none", "zstd", "lzma", "auto"}));
+    cmd->add_option("--compression", opts.compression, "Entry compression: none | lz4 | zstd | lzma | auto")
+        ->check(CLI::IsMember({"none", "lz4", "zstd", "lzma", "auto"}));
     cmd->add_flag("--no-sign", opts.no_sign, "Skip SHA-256 / HMAC manifest signing");
     cmd->add_flag("--preserve-dirs", opts.preserve_dirs, "Preserve relative paths inside directory inputs");
     cmd->add_flag("--verbose", opts.verbose, "Print each packed entry");
@@ -356,6 +356,12 @@ int main(int argc, char** argv) {
     icons->add_option("--project", assets_icons_opts.project_dir, "Project directory (default: .)");
     icons->add_option("--config", assets_icons_opts.config_file, "Path to reflet.toml");
     icons->callback([&]() { exit_code = reflet::cli::runAssetsIconsCommand(ctx, assets_icons_opts); });
+
+    auto assets_sync_opts = std::make_shared<reflet::cli::AssetsSyncOptions>();
+    auto* sync = assets->add_subcommand("sync", "Generate human-readable reflet.assets.lock manifest in project root");
+    sync->add_option("--project", assets_sync_opts->project_dir, "Project directory (default: .)");
+    sync->add_option("--out", assets_sync_opts->output, "Output lockfile path (default: reflet.assets.lock)");
+    sync->callback([&, assets_sync_opts]() { exit_code = reflet::cli::runAssetsSyncCommand(ctx, *assets_sync_opts); });
   }
 
   // reflet kit & reflet upstream alias (state held in shared_ptr so both subcommand trees are independent).

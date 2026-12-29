@@ -17,6 +17,9 @@ namespace reflet::compiler {
     std::filesystem::path file_list_path;
     std::string var_namespace;
     bool use_cpp_embed{false};
+    bool strip_names{false};
+    std::string compression{"none"};  ///< "none" or "lz4"
+    std::filesystem::path manifest_out;
   };
 
   /// @brief Emits a single translation unit defining `::reflet::EmbeddedFile <var_name>`.
@@ -24,7 +27,9 @@ namespace reflet::compiler {
                        const std::filesystem::path& output_cpp,
                        std::string_view var_namespace,
                        std::string_view var_name_override = {},
-                       std::string* err = nullptr);
+                       std::string* err = nullptr,
+                       bool strip_names = false,
+                       std::string_view compression = "none");
 
   /// @brief Emits header + FNV-1a constexpr lookup source for a list of embedded files.
   bool embedFileRegistry(const EmbedRegistryOptions& opts, std::string* err = nullptr);

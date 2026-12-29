@@ -458,6 +458,7 @@ namespace reflet::compiler {
       std::string size_expr;
       std::string backend;
       std::string tier;
+      uint32_t uncompressed_size{0u};
     };
 
     struct ModuleEntry {
@@ -491,6 +492,9 @@ namespace reflet::compiler {
       const std::string& backend = parts[3];
       const std::string& tier = parts[4];
       const std::string bin_path = parts.size() > 5u ? parts[5] : std::string{};
+      const uint32_t uncompressed_size = (parts.size() > 6u && !parts[6].empty())
+                                             ? static_cast<uint32_t>(std::strtoul(parts[6].c_str(), nullptr, 10))
+                                             : 0u;
 
       const std::string key = stage + "__" + clean_name;
       std::size_t idx = 0;
@@ -516,7 +520,11 @@ namespace reflet::compiler {
         return false;
       }
 
-      const std::string bin_name = makeCIdentifier(fs::path(bin_path).filename().string());
+      std::string bin_filename = fs::path(bin_path).filename().string();
+      if (bin_filename.size() > 4u && bin_filename.ends_with(".lz4")) {
+        bin_filename.resize(bin_filename.size() - 4u);
+      }
+      const std::string bin_name = makeCIdentifier(bin_filename);
       std::string size_expr;
       if (seen_bins.insert(bin_name).second) {
         if (opts.use_cpp_embed) {
@@ -537,7 +545,9 @@ namespace reflet::compiler {
         }
         dyn_file_defs.append("  static const char " + bin_name + "_name[] = \"" + bin_name + "\";\n");
         dyn_file_defs.append("  static const ::reflet::EmbeddedFile " + bin_name + "_file = { " + bin_name + "_name, " +
-                             bin_name + "_tmp, " + size_expr + " };\n");
+                             bin_name + "_tmp, " + size_expr +
+                             (uncompressed_size > 0u ? (", " + std::to_string(uncompressed_size) + "u") : "") +
+                             " };\n");
         dyn_entries.append("    { fnv1aHash(\"" + bin_name + "\"), \"" + bin_name + "\", &" + bin_name + "_file },\n");
         ++bin_count;
       } else {
@@ -548,7 +558,7 @@ namespace reflet::compiler {
         }
       }
 
-      modules[idx].variants.push_back({bin_name + "_tmp", size_expr, backend, tier});
+      modules[idx].variants.push_back({bin_name + "_tmp", size_expr, backend, tier, uncompressed_size});
     }
 
     std::string single_module_defs;
@@ -577,9 +587,10 @@ namespace reflet::compiler {
 
       if (mod.variants.size() == 1u) {
         const auto& v = mod.variants[0];
+        const std::string raw_arg = v.uncompressed_size > 0u ? (", " + std::to_string(v.uncompressed_size) + "u") : "";
         single_module_defs.append("  namespace " + mod.stage + " {\n");
         single_module_defs.append("    extern const ::reflet::gpu::" + std::string(mod_type) + " " + mod.clean_name +
-                                  " = { " + v.sym + ", " + v.size_expr + " };\n");
+                                  " = { " + v.sym + ", " + v.size_expr + raw_arg + " };\n");
         single_module_defs.append("  }  // namespace " + mod.stage + "\n");
       } else {
         single_module_defs.append("  namespace " + mod.stage + " {\n");
@@ -587,17 +598,21 @@ namespace reflet::compiler {
           const auto& v = mod.variants[i];
           const std::string_view macro = backendMacro(v.backend);
           const std::string_view tr = tierValue(v.tier);
+          const std::string raw_arg =
+              v.uncompressed_size > 0u ? (", " + std::to_string(v.uncompressed_size) + "u") : "";
           single_module_defs.append(i == 0u ? "#if" : "#elif");
           single_module_defs.append(" defined(" + std::string(macro) + ") && " + std::string(macro) +
                                     " && (!defined(REFLET_COMPILED_SHADER_TIER) || REFLET_COMPILED_SHADER_TIER == " +
                                     std::string(tr) + ")\n");
           single_module_defs.append("    extern const ::reflet::gpu::" + std::string(mod_type) + " " + mod.clean_name +
-                                    " = { " + v.sym + ", " + v.size_expr + " };\n");
+                                    " = { " + v.sym + ", " + v.size_expr + raw_arg + " };\n");
         }
         const auto& fb = mod.variants[0];
+        const std::string fb_raw_arg =
+            fb.uncompressed_size > 0u ? (", " + std::to_string(fb.uncompressed_size) + "u") : "";
         single_module_defs.append("#else\n");
         single_module_defs.append("    extern const ::reflet::gpu::" + std::string(mod_type) + " " + mod.clean_name +
-                                  " = { " + fb.sym + ", " + fb.size_expr + " };\n");
+                                  " = { " + fb.sym + ", " + fb.size_expr + fb_raw_arg + " };\n");
         single_module_defs.append("#endif\n");
         single_module_defs.append("  }  // namespace " + mod.stage + "\n");
       }
@@ -605,9 +620,10 @@ namespace reflet::compiler {
       const std::string arr_name = mod.stage + "_" + mod.clean_name + "_variants";
       multi_module_defs.append("  static const ::reflet::gpu::ShaderVariant " + arr_name + "[] = {\n");
       for (const auto& v : mod.variants) {
+        const std::string raw_arg = v.uncompressed_size > 0u ? (", " + std::to_string(v.uncompressed_size) + "u") : "";
         multi_module_defs.append("    ::reflet::gpu::makeShaderVariant(" + v.sym + ", " + v.size_expr +
                                  ", ::reflet::gpu::ShaderBackend::" + v.backend + ", ::reflet::ShaderTier::" + v.tier +
-                                 "),\n");
+                                 raw_arg + "),\n");
       }
       multi_module_defs.append("  };\n");
       multi_module_defs.append("  namespace " + mod.stage + " {\n");
@@ -722,7 +738,11 @@ namespace reflet::compiler {
     if (!readFileBytes(input_bin, bytes, err)) {
       return false;
     }
-    const std::string var_name = makeCIdentifier(input_bin.filename().string());
+    std::string bin_filename = input_bin.filename().string();
+    if (bin_filename.size() > 4u && bin_filename.ends_with(".lz4")) {
+      bin_filename.resize(bin_filename.size() - 4u);
+    }
+    const std::string var_name = makeCIdentifier(bin_filename);
 
     std::string out;
     if (bytes.empty()) {

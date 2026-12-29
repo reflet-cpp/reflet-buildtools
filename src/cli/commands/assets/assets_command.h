@@ -42,6 +42,11 @@ namespace reflet::cli {
     std::string config_file{"reflet.toml"};
   };
 
+  struct AssetsSyncOptions {
+    std::string project_dir{"."};
+    std::string output{"reflet.assets.lock"};
+  };
+
   [[nodiscard]] int runAssetsFetchCommand(const CliContext& ctx, const AssetsFetchOptions& opts);
   [[nodiscard]] int runAssetsStripCommand(const CliContext& ctx, const AssetsStripOptions& opts);
   [[nodiscard]] int runAssetsPackCommand(const std::string& in_dir,
@@ -49,6 +54,7 @@ namespace reflet::cli {
                                          reflet::compiler::PackOptions pack_opts);
   [[nodiscard]] int runAssetsCleanCommand(const CliContext& ctx, const std::string& dir);
   [[nodiscard]] int runAssetsIconsCommand(const CliContext& ctx, const AssetsIconsOptions& opts);
+  [[nodiscard]] int runAssetsSyncCommand(const CliContext& ctx, const AssetsSyncOptions& opts);
 
   /// @brief Automatically downloads (into cache) and subsets kit symbol fonts declared in `reflet.toml`.
   [[nodiscard]] bool syncKitAssetsFromToml(const CliContext& ctx,

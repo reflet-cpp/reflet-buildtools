@@ -243,7 +243,10 @@ namespace reflet::compiler {
 
   }  // namespace
 
-  bool compileShaderCached(const ShaderCompileOptions& opts, std::string* err) {
+  bool compileShaderCached(const ShaderCompileOptions& opts, std::string* err, bool* out_cache_hit) {
+    if (out_cache_hit != nullptr) {
+      *out_cache_hit = false;
+    }
     if (opts.shaderc.empty() || opts.input.empty() || opts.output.empty()) {
       if (err) {
         *err = "Reflet: shaderc, input, and output are required for shader compile.";
@@ -381,6 +384,9 @@ namespace reflet::compiler {
         const uintmax_t cf_size = fs::file_size(cache_file, ec);
         if (!ec && cf_size > 0u) {
           if (copyFileIfDifferent(cache_file, opts.output, nullptr)) {
+            if (out_cache_hit != nullptr) {
+              *out_cache_hit = true;
+            }
             return true;
           }
         } else {

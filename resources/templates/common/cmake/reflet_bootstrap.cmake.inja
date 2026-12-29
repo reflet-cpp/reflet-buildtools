@@ -131,3 +131,31 @@ target_compile_definitions({{ cmake_target }} PRIVATE
   REFLET_ANDROID_LOG_TAG="{{ android_log_tag }}"
 {% endif %}
 )
+
+# Automatically wire KeepSync ubershader pruning when REFLET_SHADER_AUTO_PRUNE=ON.
+if(COMMAND reflet_enable_shader_auto_prune)
+  reflet_enable_shader_auto_prune({{ cmake_target }})
+endif()
+
+# Stage generated .fpak bundle and assets/ for each platform packaging layout.
+if(REFLET_FPAK_OUTPUT AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/assets")
+  if(ANDROID)
+    add_custom_command(TARGET {{ cmake_target }} POST_BUILD
+      COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/assets"
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${REFLET_FPAK_OUTPUT}" "${CMAKE_CURRENT_SOURCE_DIR}/android/app/src/main/assets/"
+      COMMENT "Staging .fpak bundle into Android APK/AAB assets/"
+    )
+  elseif(APPLE)
+    set_source_files_properties("${REFLET_FPAK_OUTPUT}" PROPERTIES
+      MACOSX_PACKAGE_LOCATION "Resources"
+    )
+    if(EXISTS "${REFLET_FPAK_OUTPUT}")
+      target_sources({{ cmake_target }} PRIVATE "${REFLET_FPAK_OUTPUT}")
+    endif()
+  else()
+    add_custom_command(TARGET {{ cmake_target }} POST_BUILD
+      COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${REFLET_FPAK_OUTPUT}" "$<TARGET_FILE_DIR:{{ cmake_target }}>/"
+      COMMENT "Staging .fpak bundle next to executable"
+    )
+  endif()
+endif()

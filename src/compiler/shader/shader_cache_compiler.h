@@ -23,6 +23,7 @@ namespace reflet::compiler {
   // Compiles a shader via shaderc with v2 persistent content-addressed caching,
   // cycle-safe BFS transitive include hashing, optional --preprocess key hashing,
   // optional pre-compilation uniform-block lowering, and atomic cache writes.
-  bool compileShaderCached(const ShaderCompileOptions& opts, std::string* err = nullptr);
+  // Optional cache hit/miss reporting flag populated by compileShaderCached().
+  bool compileShaderCached(const ShaderCompileOptions& opts, std::string* err = nullptr, bool* out_cache_hit = nullptr);
 
 }  // namespace reflet::compiler

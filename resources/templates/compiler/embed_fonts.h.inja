@@ -2,10 +2,14 @@
 #pragma once
 
 #include "embedded_file.h"
-#include <array>
 #include <cstddef>
+#include <cstdint>
 #include <span>
 #include <string_view>
+
+#if !defined(REFLET_HAS_ASSET_NAMES) || REFLET_HAS_ASSET_NAMES
+#include <array>
+#endif
 
 namespace {{ namespace }} {
 
@@ -13,15 +17,23 @@ namespace {{ namespace }} {
   extern ::reflet::EmbeddedFile {{ item.var_name }};
 {% endfor %}
 
-  struct FontEntry {
-    std::string_view name;
-    std::string_view filename;
-    const ::reflet::EmbeddedFile* file;
-  };
+  namespace ids {
+{% for item in items %}
+    inline constexpr uint64_t {{ item.var_name }} = {{ item.id_hex }};
+{% endfor %}
+  } // namespace ids
 
   namespace fonts {
 
     inline constexpr ::reflet::EmbeddedFile kNoFont{};
+
+#if !defined(REFLET_HAS_ASSET_NAMES) || REFLET_HAS_ASSET_NAMES
+    struct FontEntry {
+      std::string_view name;
+      std::string_view filename;
+      const ::reflet::EmbeddedFile* file;
+    };
+
     inline constexpr std::array<FontEntry, {{ count }}> kAll{ {
 {% for item in items %}
       { "{{ item.name }}", "{{ item.filename }}", &::{{ namespace }}::{{ item.var_name }} },
@@ -41,28 +53,31 @@ namespace {{ namespace }} {
       return nullptr;
     }
 
-    [[nodiscard]] constexpr const ::reflet::EmbeddedFile& defaultFont() noexcept {
-      if constexpr (kAll.empty()) {
-        return kNoFont;
-      } else {
-        return *kAll[0].file;
-      }
-    }
-
     [[nodiscard]] constexpr std::span<const FontEntry> all() noexcept {
       return kAll;
+    }
+#endif
+
+    [[nodiscard]] inline const ::reflet::EmbeddedFile& defaultFont() noexcept {
+{% if count == 0 %}
+      return kNoFont;
+{% else %}
+{% for item in items %}{% if loop.is_first %}      return ::{{ namespace }}::{{ item.var_name }};{% endif %}{% endfor %}
+{% endif %}
     }
 
   } // namespace fonts
 
-  [[nodiscard]] constexpr const ::reflet::EmbeddedFile& defaultFont() noexcept {
+  [[nodiscard]] inline const ::reflet::EmbeddedFile& defaultFont() noexcept {
     return fonts::defaultFont();
   }
 
+#if !defined(REFLET_HAS_ASSET_NAMES) || REFLET_HAS_ASSET_NAMES
+  using FontEntry = fonts::FontEntry;
   [[nodiscard]] constexpr const ::reflet::EmbeddedFile* getFont(std::string_view name) noexcept {
     return fonts::get(name);
   }
-
-  ::reflet::EmbeddedFile getFileByName(std::string_view filename) noexcept;
+  [[nodiscard]] ::reflet::EmbeddedFile getFileByName(std::string_view filename) noexcept;
+#endif
 
 } // namespace {{ namespace }}

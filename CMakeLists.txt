@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(reflet-cli VERSION 1.0.0 LANGUAGES CXX)
+project(reflet-buildtools VERSION 1.0.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,7 +9,7 @@ include(FetchContent)
 
 option(REFLET_BUILD_COMPILER_ONLY "Build only the standalone refletc build-time compiler" OFF)
 option(REFLET_STATIC_FPAK_DEPS "Force fpak to build and statically link bundled aws-lc, xz, and zstd" OFF)
-option(REFLET_CLI_BUILD_TESTS "Build standalone CTest suite for refletc / reflet-cli" ON)
+option(REFLET_CLI_BUILD_TESTS "Build standalone CTest suite for reflet-buildtools (refletc and reflet)" ON)
 option(REFLET_OFFLINE "Disable FetchContent network downloads" OFF)
 set(REFLET_GIT_ORG "reflet-cpp" CACHE STRING "GitHub organization for Reflet repositories")
 
@@ -83,13 +83,13 @@ _reflet_cli_resolve_dep(fmts fmts::fmts REFLET_FMTS_DIR fmts fmts)
 
 # Embed compiler `.inja` templates for `refletc` (zero Python).
 file(GLOB_RECURSE REFLETC_TEMPLATE_FILES CONFIGURE_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/templates/compiler/*.inja"
+  "${CMAKE_CURRENT_SOURCE_DIR}/resources/templates/compiler/*.inja"
 )
 set(_REFLETC_EMBEDDED_TEMPLATES_HEADER "${CMAKE_BINARY_DIR}/generated/embedded_compiler_templates.h")
 add_custom_command(
   OUTPUT "${_REFLETC_EMBEDDED_TEMPLATES_HEADER}"
   COMMAND "${CMAKE_COMMAND}"
-    "-DTEMPLATES_DIR=${CMAKE_CURRENT_SOURCE_DIR}/templates/compiler"
+    "-DTEMPLATES_DIR=${CMAKE_CURRENT_SOURCE_DIR}/resources/templates/compiler"
     "-DOUTPUT_FILE=${_REFLETC_EMBEDDED_TEMPLATES_HEADER}"
     "-DNAMESPACE=reflet::compiler::embedded_templates"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedTemplates.cmake"
@@ -113,6 +113,7 @@ add_library(refletc_core STATIC
   src/compiler/shader/shader_lowerer.cpp
   src/compiler/shader/shader_codegen.cpp
   src/compiler/shader/shader_cache_compiler.cpp
+  src/compiler/shader/shader_batch_builder.cpp
   src/compiler/embed/stb_impl.cpp
   src/compiler/embed/file_embedder.cpp
   src/compiler/embed/font_embedder.cpp
@@ -206,13 +207,13 @@ endif()
 
 # Embed all `.inja` templates into a single header using pure CMake (zero Python).
 file(GLOB_RECURSE REFLET_CLI_TEMPLATE_FILES CONFIGURE_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/templates/*.inja"
+  "${CMAKE_CURRENT_SOURCE_DIR}/resources/templates/*.inja"
 )
 set(_REFLET_EMBEDDED_TEMPLATES_HEADER "${CMAKE_BINARY_DIR}/generated/embedded_templates.h")
 add_custom_command(
   OUTPUT "${_REFLET_EMBEDDED_TEMPLATES_HEADER}"
   COMMAND "${CMAKE_COMMAND}"
-    "-DTEMPLATES_DIR=${CMAKE_CURRENT_SOURCE_DIR}/templates"
+    "-DTEMPLATES_DIR=${CMAKE_CURRENT_SOURCE_DIR}/resources/templates"
     "-DOUTPUT_FILE=${_REFLET_EMBEDDED_TEMPLATES_HEADER}"
     -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedTemplates.cmake"
   DEPENDS ${REFLET_CLI_TEMPLATE_FILES} "${CMAKE_CURRENT_SOURCE_DIR}/cmake/EmbedTemplates.cmake"

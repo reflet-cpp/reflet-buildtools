@@ -53,8 +53,11 @@ namespace reflet::cli {
     const fs::path exe = executablePath();
     if (!exe.empty()) {
       const fs::path exe_dir = exe.parent_path();
-      for (const fs::path& base : {exe_dir / "templates", exe_dir / ".." / "templates",
-                                   exe_dir / ".." / ".." / "templates", exe_dir / ".." / ".." / ".." / "templates"}) {
+      for (const fs::path& base :
+           {exe_dir / "resources" / "templates", exe_dir / ".." / "resources" / "templates",
+            exe_dir / ".." / ".." / "resources" / "templates", exe_dir / ".." / ".." / ".." / "resources" / "templates",
+            exe_dir / "templates", exe_dir / ".." / "templates", exe_dir / ".." / ".." / "templates",
+            exe_dir / ".." / ".." / ".." / "templates", exe_dir / ".." / "share" / "reflet" / "templates"}) {
         if (tryReadTemplateFile(base / rel, out_src)) {
           if (source_kind_out) {
             *source_kind_out = "local";

@@ -110,9 +110,9 @@ namespace reflet::cli {
       std::vector<CheckItem> out;
       const auto root = ctx.resolveRefletRoot();
 
-      // 1. Reflet Toolchain
+      // 1. Reflet Buildtools
       {
-        const std::string g = "Reflet Toolchain";
+        const std::string g = "Reflet Buildtools";
         const fs::path self = executablePath();
         out.push_back({g, "reflet CLI (standalone)", CheckStatus::Ok,
                        std::string(hostOsName()) + "-" + std::string(hostArchName()),
@@ -126,7 +126,7 @@ namespace reflet::cli {
                          CheckStatus::Warn,
                          "Not found",
                          {},
-                         "Pass --reflet-root, set REFLET_ROOT, or place reflet-cli next to a Reflet checkout."});
+                         "Pass --reflet-root, set REFLET_ROOT, or place reflet-buildtools next to a Reflet checkout."});
         }
 
         if (const fs::path cdir = cacheDir(); !cdir.empty()) {

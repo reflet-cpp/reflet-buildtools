@@ -1,7 +1,7 @@
 #pragma once
 
 /// @file template_render.h
-/// @brief Lightweight Inja template renderer backed by compiled-in `templates/compiler/*.inja`.
+/// @brief Lightweight Inja template renderer backed by compiled-in `resources/templates/compiler/*.inja`.
 
 #include <nlohmann/json.hpp>
 
@@ -10,7 +10,7 @@
 
 namespace reflet::compiler {
 
-  /// @brief Renders an embedded compiler `.inja` template (relative to `templates/compiler/`).
+  /// @brief Renders an embedded compiler `.inja` template (relative to `resources/templates/compiler/`).
   [[nodiscard]] bool renderCompilerTemplate(std::string_view rel_path,
                                             const nlohmann::json& ctx,
                                             std::string& out_text,

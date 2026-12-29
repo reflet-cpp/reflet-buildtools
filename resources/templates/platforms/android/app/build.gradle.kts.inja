@@ -92,6 +92,17 @@ android {
     targetCompatibility = JavaVersion.VERSION_17
   }
 
+  // Keep .fpak and .fmts uncompressed inside APK/AAB so AAsset_openFileDescriptor + mmap works zero-copy.
+  androidResources {
+    noCompress += listOf("fpak", "fmts")
+  }
+
+  sourceSets {
+    getByName("main") {
+      assets.srcDirs("src/main/assets", "../../assets")
+    }
+  }
+
   packaging {
     resources {
       excludes += listOf(
